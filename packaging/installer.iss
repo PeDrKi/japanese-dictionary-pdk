@@ -3,7 +3,7 @@
 ; nên gỡ / cập nhật app không mất dữ liệu.
 #define AppName "Japanese Dictionary PDK"
 #ifndef AppVersion
-  #define AppVersion "3.92"
+  #define AppVersion "3.94"
 #endif
 #define AppExe "JapaneseDictionary.exe"
 

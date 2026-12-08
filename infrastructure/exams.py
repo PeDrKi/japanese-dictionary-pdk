@@ -7,6 +7,7 @@ Phần sau (`Exams`) gọi bảng exams / exam_questions / exam_attempts và hà
 Chỉ chạy khi có mạng + đã đăng nhập Sync; quyền (RLS), giới hạn 50 đề / 200 câu / 500 bài do máy chủ kiểm.
 """
 import random
+import re
 
 from infrastructure.cloud_sync import CloudSyncError
 
@@ -319,6 +320,11 @@ def plan_tag_changes(qs, add, drop):
     return [(list(k), ids) for k, ids in groups.items()], ""
 
 
+def community_term(text):
+    """Làm sạch từ khóa tìm: bỏ ký tự có nghĩa đặc biệt trong bộ lọc PostgREST / ilike để gõ gì cũng không làm hỏng truy vấn."""
+    return re.sub(r"\s+", " ", re.sub(r"[,()%_\\*\"'`;:&|<>]", " ", str(text or ""))).strip()[:60]
+
+
 def shared_to_exam(data):
     """Dữ liệu một đề nhận từ link chia sẻ / cộng đồng (dict có title, description, time_limit_min, show_count, shuffle_*, difficulty,
     questions) → (exam, câu hỏi hợp lệ). Không có câu hợp lệ nào → (None, [])."""
@@ -482,9 +488,24 @@ class Exams:
     COMMUNITY_COLS = ("id,created_by,source_exam,title,description,time_limit_min,show_count,difficulty,owner_name,"
                       "n_questions,published,created_at,updated_at")
 
-    def list_community(self):
-        """→ các đề trên cộng đồng (mới cập nhật trước, không kèm nội dung câu hỏi). Đề bị ẩn chỉ hiện với chủ đề."""
-        return self._get_all("community_exams", {"select": self.COMMUNITY_COLS, "order": "updated_at.desc,id"}, "Tải đề cộng đồng")
+    COMMUNITY_PAGE = 20
+    COMMUNITY_SORTS = {"new": "updated_at.desc,id", "old": "updated_at.asc,id", "name": "title.asc,id", "size": "n_questions.desc,updated_at.desc,id"}
+
+    def list_community(self, q="", level="", sort="new", offset=0, limit=COMMUNITY_PAGE):
+        """→ (các đề của một trang, còn trang sau không). Tìm / lọc mức / sắp xếp chạy ở máy chủ; không kèm nội dung câu hỏi.
+        level: "" = mọi mức, "0" = chưa có mức, "1".."4". Đề bị ẩn chỉ hiện với chủ đề (và quản trị)."""
+        params = {"select": self.COMMUNITY_COLS, "order": self.COMMUNITY_SORTS.get(sort, self.COMMUNITY_SORTS["new"]),
+                  "limit": limit + 1, "offset": max(0, int(offset or 0))}          # lấy thêm 1 hàng để biết còn nữa không
+        lv = str(level or "")
+        if lv == "0":
+            params["difficulty"] = "is.null"
+        elif lv in ("1", "2", "3", "4"):
+            params["difficulty"] = f"eq.{lv}"
+        t = community_term(q)
+        if t:
+            params["or"] = f"(title.ilike.*{t}*,owner_name.ilike.*{t}*,description.ilike.*{t}*)"
+        rows = self._get("community_exams", params, "Tải đề cộng đồng")
+        return rows[:limit], len(rows) > limit
 
     def get_community(self, cid):
         """Một đề cộng đồng đầy đủ (kèm questions) hoặc None nếu không còn / bị ẩn."""

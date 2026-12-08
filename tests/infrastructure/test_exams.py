@@ -368,7 +368,8 @@ def test_community_client_calls():
     s = Stub({("GET", "community_exams"): R(200, [{"id": "c1", "source_exam": "E1", "published": True}, {"id": "c2", "source_exam": None, "published": False}]),
               ("POST", "rpc/publish_community_exam"): R(200, "c1"), ("POST", "rpc/unpublish_community_exam"): R(204, None), ("POST", "rpc/report_community_exam"): R(204, None)})
     e = ex.Exams(s)
-    assert len(e.list_community()) == 2 and s.calls[-1][2]["select"].startswith("id,created_by") and "limit" in s.calls[-1][2]
+    rows, more = e.list_community()
+    assert len(rows) == 2 and more is False and s.calls[-1][2]["select"].startswith("id,created_by") and s.calls[-1][2]["limit"] == 21 and s.calls[-1][2]["offset"] == 0
     assert e.get_community("c1")["id"] == "c1" and s.calls[-1][2]["id"] == "eq.c1"
     assert e.my_published("U1") == {"E1": {"id": "c1", "published": True}} and s.calls[-1][2]["created_by"] == "eq.U1"
     assert e.uid() == "u1" and ex.Exams(object()).uid() is None
@@ -389,3 +390,27 @@ def test_community_errors_and_missing_schema():
     with pytest.raises(CloudSyncError) as b:
         e.publish("E1")
     assert "tối đa 30 đề" in str(b.value)
+
+
+def test_community_term_sanitizes():
+    assert ex.community_term('  50%_(),"*x  y ') == "50 x y" and ex.community_term(None) == "" and len(ex.community_term("a" * 200)) == 60
+
+
+def test_list_community_paging_search_sort_level():
+    rows = [{"id": f"c{i}"} for i in range(21)]
+    s = Stub({("GET", "community_exams"): R(200, rows)})
+    e = ex.Exams(s)
+    got, more = e.list_community()
+    assert len(got) == 20 and more is True and got[-1]["id"] == "c19"                      # hàng thứ 21 chỉ để biết còn trang sau
+    p = s.calls[-1][2]
+    assert p["limit"] == 21 and p["offset"] == 0 and p["order"] == "updated_at.desc,id" and "or" not in p and "difficulty" not in p
+    e.list_community(q=' Kanji, (N5)% ', level="0", sort="size", offset=40)
+    p = s.calls[-1][2]
+    assert p["offset"] == 40 and p["difficulty"] == "is.null" and p["order"].startswith("n_questions.desc")
+    assert p["or"] == "(title.ilike.*Kanji N5*,owner_name.ilike.*Kanji N5*,description.ilike.*Kanji N5*)"
+    e.list_community(level="3", sort="name"); p = s.calls[-1][2]
+    assert p["difficulty"] == "eq.3" and p["order"] == "title.asc,id"
+    e.list_community(level="9", sort="bogus", offset=-5); p = s.calls[-1][2]
+    assert "difficulty" not in p and p["order"] == "updated_at.desc,id" and p["offset"] == 0
+    s2 = Stub({("GET", "community_exams"): R(200, rows[:3])})
+    assert ex.Exams(s2).list_community()[1] is False

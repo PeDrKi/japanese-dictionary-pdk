@@ -41,7 +41,7 @@ jobs:
           if (-not $tag -and "${{ github.ref_type }}" -eq "tag") { $tag = "${{ github.ref_name }}" }
           $v = if ($tag) { $tag -replace '^v','' } else { "0.0.0" }
           if ($v -notmatch '^\d+(\.\d+){1,2}$') { throw "Tên tag không hợp lệ: $tag (cần dạng v3.92 hoặc v3.92.1)" }
-          python packaging/set_version.py $v
+          if ($tag) { python packaging/set_version.py $v }
           "version=$v" >> $env:GITHUB_OUTPUT
           "tag=$tag" >> $env:GITHUB_OUTPUT
 

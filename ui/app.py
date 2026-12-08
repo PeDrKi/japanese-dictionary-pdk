@@ -102,6 +102,7 @@ class App(ctk.CTk):
         # ── Tự động sync ngầm khi mở app (im lặng nếu chưa cấu hình Supabase,
         # hoặc nếu không có gì thay đổi) ────────────────────────────────────
         self.after(600, self._auto_sync_on_open)
+        self.after(3000, self._check_update)      # hỏi GitHub có bản mới không (luồng nền, im lặng nếu lỗi)
 
         # ── Save state on close ───────────────────────────────────────────────
         self.protocol("WM_DELETE_WINDOW", self._on_close)
@@ -216,6 +217,29 @@ class App(ctk.CTk):
                 note.destroy()
         except Exception:
             pass
+
+    def _check_update(self):
+        from app_version import APP_VERSION, UPDATE_REPO
+        from infrastructure import update_check
+
+        def _run():
+            info = update_check.get_update(APP_VERSION, UPDATE_REPO)
+            if info:
+                call_in_ui(self, lambda: self._on_update_found(info))
+        threading.Thread(target=_run, daemon=True).start()
+
+    def _on_update_found(self, info):
+        if not self.winfo_exists():
+            return
+        self._update_info = info
+        self._update_btn.configure(text=f"⬆ Bản mới {info['version']}")
+        self._update_btn.grid()
+
+    def _show_update(self):
+        from app_version import APP_VERSION
+        from ui.update_dialog import UpdateDialog
+        if self._update_info:
+            UpdateDialog(self, self._update_info, APP_VERSION, on_skip=lambda: self._update_btn.grid_remove())
 
     def _auto_sync_on_open(self):
         """Tự sync ngầm ngay sau khi mở app — không mở dialog, chỉ hiện
@@ -341,6 +365,12 @@ class App(ctk.CTk):
         # ── Nút Sync ──────────────────────────────────────────────────────────
         self._sync_btn = put(ctk.CTkButton(navbar, text="☁️ Sync", **{**tab_cfg, "width": 68}, **inactive, command=self._open_sync))
         navbar.grid_columnconfigure(col[0] + 1, weight=1)
+        # Nút "có bản mới": nằm trong cột giãn, sát bên phải; ẩn cho tới khi tìm thấy bản mới (xem _check_update)
+        self._update_btn = ctk.CTkButton(navbar, text="", width=130, height=28, fg_color="#E8A33D", hover_color="#C9862A", text_color="white",
+                                          command=self._show_update)
+        self._update_btn.grid(row=0, column=col[0] + 1, sticky="e", padx=8, pady=6)
+        self._update_btn.grid_remove()
+        self._update_info = None
         self._navbar_end = col[0] + 2
 
         # Theme toggle (bên phải cùng)

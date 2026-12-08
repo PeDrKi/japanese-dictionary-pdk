@@ -30,6 +30,7 @@ LEVEL_FG = {1: ("#1f7a4d", "#67b58c"), 2: ("#2b6fa8", "#6fb0e6"), 3: ("#b8721a",
 NO_LV, AUTO_LV = "Chưa gán mức", "Tự tính từ các câu"
 ALL_TAGS = "Mọi nhãn"
 COMMUNITY_NAME_KEY = "community_name"
+CX_SORTS = [("new", "Mới nhất"), ("old", "Cũ nhất"), ("name", "Tên A–Z"), ("size", "Nhiều câu nhất")]
 from app_paths import resource_path as _resource_path
 ASSETS = _resource_path("assets")
 LV_NAMES = [n for _, n in ex.LEVELS]
@@ -1381,12 +1382,14 @@ class ExamDialog(ctk.CTkToplevel):
         self._exams, self._attempts, self._bank, self._tab = [], [], None, "exams"
         self._shares, self._btag, self._tag_map = {}, "", {}            # id đề → mã chia sẻ; nhãn đang lọc ở tab Ngân hàng
         self._pub, self._cx, self._uid = {}, None, None                 # id đề gốc → bản đăng của mình; danh sách cộng đồng; id tài khoản
+        self._cxq, self._cx_sort, self._cx_more, self._cx_gen = "", "new", False, 0   # từ khóa tìm, cách sắp xếp, còn trang sau?, số thứ tự lần tải (bỏ kết quả cũ)
+        self._cx_entry, self._cx_draft, self._cx_error = None, "", ""   # ô tìm đang hiện, chữ đang gõ dở, lỗi tải gần nhất
         self._sel = {}                                                  # id câu ngân hàng → BooleanVar
         top = ctk.CTkFrame(self, fg_color="transparent"); top.pack(fill="x", padx=12, pady=(12, 4))
         self._seg = ctk.CTkSegmentedButton(top, values=["Đề thi", "Ngân hàng", "Cộng đồng", "Lịch sử"], command=self._on_tab)
         self._seg.set("Đề thi"); self._seg.pack(side="left")
         self._add_btn = ctk.CTkButton(top, text="+ Đề mới", command=self._new); self._add_btn.pack(side="right")
-        self._lv_menu = ctk.CTkOptionMenu(top, values=["Mọi mức"], command=lambda _v: self._paint(), width=130); self._lv_menu.pack(side="right", padx=8)
+        self._lv_menu = ctk.CTkOptionMenu(top, values=["Mọi mức"], command=self._on_lv, width=130); self._lv_menu.pack(side="right", padx=8)
         self._tag_menu = ctk.CTkOptionMenu(top, values=[ALL_TAGS], command=self._on_tag_menu, width=150)
         self._tools = ctk.CTkFrame(self, fg_color="transparent"); self._tools.pack(fill="x", padx=12)
         self._status = _label(self, "", text_color=MUTED); self._status.pack(fill="x", padx=14)
@@ -1429,14 +1432,54 @@ class ExamDialog(ctk.CTkToplevel):
             messagebox.showerror("Phòng thi thử", m, parent=self)
         _bg(self, work, done, fail=fail)
 
-    def _reload_cx(self):
+    def _on_lv(self, _v):
+        if self._tab == "cx":                                           # mức độ được lọc ở máy chủ → tải lại từ trang đầu
+            self._cx = None
+            self._reload_cx()
+        self._paint()
+
+    def _cx_level(self):
+        want = self._lv_filter(None)
+        return "" if want is None else str(want)
+
+    def _reload_cx(self, more=False):
+        """Tải một trang đề cộng đồng. more=False: từ đầu (đổi từ khóa / mức / cách sắp xếp); more=True: nối thêm trang sau."""
+        if not more:
+            self._cx_gen += 1
+        gen = self._cx_gen
+        q, lv, sort = self._cxq, self._cx_level(), self._cx_sort
+        offset = len(self._cx) if (more and self._cx) else 0
         self._status.configure(text="Đang tải đề cộng đồng…")
 
-        def done(rows):
+        def done(res):
+            if gen != self._cx_gen:
+                return
+            rows, more_flag = res
             self._status.configure(text="")
-            self._cx = rows
+            self._cx_error = ""
+            have = {x["id"] for x in (self._cx or [])} if more else set()
+            self._cx = ((self._cx or []) + [r for r in rows if r["id"] not in have]) if more else rows
+            self._cx_more = more_flag
             self._paint()
-        _bg(self, lambda: self._api().list_community(), done, fail=self._fail_status)
+
+        def fail(m):
+            if gen == self._cx_gen:
+                self._fail_status(m)
+                if not more:
+                    self._cx, self._cx_more, self._cx_error = [], False, m
+                self._paint()
+        _bg(self, lambda: self._api().list_community(q, lv, sort, offset), done, fail=fail)
+
+    def _cx_search(self):
+        self._cxq = ex.community_term(self._cx_entry.get()) if self._cx_entry is not None else self._cxq
+        self._cx_draft = self._cxq
+        self._cx = None
+        self._reload_cx()
+
+    def _on_cx_sort(self, label):
+        self._cx_sort = next((k for k, l in CX_SORTS if l == label), "new")
+        self._cx = None
+        self._reload_cx()
 
     def _reload_bank(self):
         self._status.configure(text="Đang tải ngân hàng…")
@@ -1465,6 +1508,12 @@ class ExamDialog(ctk.CTkToplevel):
         return _label_lv(t)
 
     def _paint(self):
+        if self._cx_entry is not None:                                  # giữ chữ đang gõ dở trong ô tìm khi vẽ lại
+            try:
+                self._cx_draft = self._cx_entry.get()
+            except Exception:
+                pass
+            self._cx_entry = None
         for w in self._list.winfo_children():
             w.destroy()
         for w in self._tools.winfo_children():
@@ -1736,15 +1785,30 @@ class ExamDialog(ctk.CTkToplevel):
 
     # ── cộng đồng ──
     def _paint_cx(self):
-        if self._cx is None:
-            return _label(self._list, "Đang tải…", anchor="center", text_color=MUTED).pack(fill="x", pady=30)
         _label(self._tools, "Đề do người dùng khác đăng. Bấm Thi để làm bài (kết quả lưu vào Lịch sử của bạn). Gặp đề sai hoặc không phù hợp, bấm ⚑ để báo cáo.",
                text_color=MUTED, wraplength=740).pack(fill="x", pady=4)
-        want = self._lv_filter(None)
-        shown = [x for x in self._cx if want is None or (ex.level(x.get("difficulty")) or 0) == want]
+        bar = ctk.CTkFrame(self._tools, fg_color="transparent"); bar.pack(fill="x", pady=(0, 4))
+        self._cx_entry = ctk.CTkEntry(bar, placeholder_text="Tìm theo tên đề, người đăng, mô tả…")
+        self._cx_entry.pack(side="left", fill="x", expand=True)
+        if self._cx_draft:
+            self._cx_entry.insert(0, self._cx_draft)
+        self._cx_entry.bind("<Return>", lambda _e: self._cx_search())
+        ctk.CTkButton(bar, text="Tìm", width=60, command=self._cx_search).pack(side="left", padx=6)
+        sort_menu = ctk.CTkOptionMenu(bar, values=[l for _k, l in CX_SORTS], command=self._on_cx_sort, width=140)
+        sort_menu.set(next(l for k, l in CX_SORTS if k == self._cx_sort)); sort_menu.pack(side="left")
+        if self._cx is None:
+            return _label(self._list, "Đang tải…", anchor="center", text_color=MUTED).pack(fill="x", pady=30)
+        shown = self._cx
         if not shown:
-            _label(self._list, ("Chưa có đề nào trên cộng đồng. Bấm 🌐 ở một đề trong tab Đề thi để đăng đề đầu tiên." if not self._cx else "Không có đề nào ở mức này."),
-                   anchor="center", text_color=MUTED, wraplength=600).pack(fill="x", pady=30)
+            if self._cx_error:
+                msg = f"Không tải được danh sách: {self._cx_error}"
+            elif self._cxq:
+                msg = f"Không tìm thấy đề nào cho “{self._cxq}”. Thử từ khóa khác hoặc chọn “Mọi mức”."
+            elif self._lv_filter(None) is not None:
+                msg = "Không có đề nào ở mức này."
+            else:
+                msg = "Chưa có đề nào trên cộng đồng. Bấm 🌐 ở một đề trong tab Đề thi để đăng đề đầu tiên."
+            _label(self._list, msg, anchor="center", text_color=MUTED, wraplength=600).pack(fill="x", pady=30)
         for x in shown:
             mine = x.get("created_by") == self._uid
             r = ctk.CTkFrame(self._list); r.pack(fill="x", pady=3)
@@ -1765,6 +1829,10 @@ class ExamDialog(ctk.CTkToplevel):
                 ctk.CTkButton(r, text="⚑", width=34, fg_color="gray50", command=lambda x=x: self._report(x)).pack(side="right", padx=(2, 8))
             ctk.CTkButton(r, text="Thi", width=56, state="normal" if x.get("published", True) or mine else "disabled",
                           command=lambda x=x: self._take_cx(x)).pack(side="right", padx=2)
+        if self._cx_more:
+            more_btn = ctk.CTkButton(self._list, text="Tải thêm", fg_color="gray50")
+            more_btn.configure(command=lambda b=more_btn: (b.configure(text="Đang tải…", state="disabled"), self._reload_cx(more=True)))
+            more_btn.pack(fill="x", pady=8)
 
     def _take_cx(self, x):
         def done(row):
