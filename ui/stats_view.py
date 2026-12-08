@@ -47,11 +47,11 @@ class StatsView(ctk.CTkFrame):
         topbar.grid(row=0, column=0, sticky="ew")
         topbar.grid_propagate(False)
 
-        ctk.CTkLabel(topbar, text="📊  Thống kê",
+        ctk.CTkLabel(topbar, text="Thống kê",
                      font=ctk.CTkFont(size=15, weight="bold"),
                      anchor="w").pack(side="left", padx=16, pady=12)
 
-        ctk.CTkButton(topbar, text="🔄  Làm mới", width=110, height=34,
+        ctk.CTkButton(topbar, text="Làm mới", width=110, height=34,
                       corner_radius=6,
                       fg_color=("gray75","gray35"), text_color=("gray10","gray90"),
                       command=self.refresh).pack(side="right", padx=14, pady=9)
@@ -177,18 +177,18 @@ class StatsView(ctk.CTkFrame):
 
         # ── Row 4: Daily added chart ──
         if s["daily_added"]:
-            self._line_card(f, "📅  Thẻ mới thêm (30 ngày qua)",
+            self._line_card(f, "Thẻ mới thêm (30 ngày qua)",
                             s["daily_added"], "#4A90D9")
         else:
-            self._empty_card(f, "📅  Thẻ mới thêm (30 ngày qua)",
+            self._empty_card(f, "Thẻ mới thêm (30 ngày qua)",
                              "Chưa có dữ liệu trong 30 ngày qua")
 
         # ── Row 5: Daily study chart ──
         if s["daily_study"]:
-            self._line_card(f, "🔁  Lần ôn mỗi ngày (30 ngày qua)",
+            self._line_card(f, "Lần ôn mỗi ngày (30 ngày qua)",
                             s["daily_study"], "#4ECB85")
         else:
-            self._empty_card(f, "🔁  Lần ôn mỗi ngày (30 ngày qua)",
+            self._empty_card(f, "Lần ôn mỗi ngày (30 ngày qua)",
                              "Chưa có phiên ôn tập nào")
 
         # ── Row 6: Field completeness ──
@@ -360,11 +360,11 @@ class StatsView(ctk.CTkFrame):
 
     # Completeness bars
     def _completeness_card(self, parent, comp: dict):
-        frame = self._card_frame(parent, "📋  Độ đầy đủ dữ liệu các trường")
+        frame = self._card_frame(parent, "Độ đầy đủ dữ liệu các trường")
         frame.pack(fill="x", padx=0, pady=8)
 
         LABELS = {
-            "reading_on":   "On-yomi",    "reading_kun":  "Kun-yomi",
+            "reading_kun":  "Kun-yomi",   "reading_on":   "On-yomi",
             "reading_kana": "Kana",       "romaji":       "Romaji",
             "meaning_vi":   "Nghĩa VN",   "meaning_en":   "Nghĩa EN",
             "example_jp":   "Ví dụ JP",   "example_vi":   "Ví dụ VI",

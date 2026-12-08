@@ -78,7 +78,7 @@ class VirtualKeyboard(ctk.CTkToplevel):
 
     def __init__(self, master):
         super().__init__(master)
-        self.title("⌨️  Bàn phím ảo")
+        self.title("Bàn phím ảo")
         self.geometry("330x430")
         self.minsize(300, 380)
         self.resizable(True, True)
@@ -154,7 +154,7 @@ class VirtualKeyboard(ctk.CTkToplevel):
                       ).grid(row=0, column=0, padx=3, sticky="ew")
         ctk.CTkButton(ctrl, text="⌫ Xóa", command=self._backspace
                       ).grid(row=0, column=1, padx=3, sticky="ew")
-        ctk.CTkButton(ctrl, text="🗑️ Xóa hết", fg_color=("gray70", "gray30"),
+        ctk.CTkButton(ctrl, text="Xóa hết", fg_color=("gray70", "gray30"),
                       command=self._clear
                       ).grid(row=0, column=2, padx=3, sticky="ew")
 

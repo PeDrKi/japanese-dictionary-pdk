@@ -21,6 +21,23 @@ python main.pyw
 
 Lần đầu chạy, ứng dụng sẽ tự tạo database trống tại `database/japanese.db` — không có sẵn dữ liệu mẫu.
 
+## Đóng gói thành phần mềm Windows (.exe)
+
+Cần một máy Windows có Python 3.10+ (tick "Add Python to PATH"). Bấm đúp **`build_windows.bat`** (lần đầu mất vài phút vì tải thư viện). Kết quả nằm trong thư mục `dist\`:
+
+| File | Dùng để |
+|---|---|
+| `dist\JapaneseDictionary\JapaneseDictionary.exe` | Chạy thẳng, không cần cài Python (phải giữ nguyên cả thư mục) |
+| `dist\JapaneseDictionary-Setup-3.92.exe` | Bộ cài (Start Menu, Desktop, gỡ cài đặt) — chỉ tạo nếu máy đã cài [Inno Setup 6](https://jrsoftware.org/isdl.php) |
+| `dist\JapaneseDictionary-portable.zip` | Bản mang đi (USB): giải nén là chạy, dữ liệu nằm ngay cạnh file .exe |
+
+- **Dữ liệu người dùng** (database, cài đặt, nhật ký) của bản cài nằm ở `%LOCALAPPDATA%\JapaneseDictionaryPDK` (dán đường dẫn này vào thanh địa chỉ Explorer để mở). Cập nhật hoặc gỡ app không làm mất dữ liệu. Bản portable (có file `portable.txt` cạnh .exe) lưu ở thư mục `data\` cạnh .exe.
+- **Chuyển dữ liệu từ bản đang chạy bằng Python sang bản .exe**: cách dễ nhất là mở bản .exe, đăng nhập Sync — dữ liệu tự kéo về. Hoặc chép `database\japanese.db` và `settings.json` của dự án vào thư mục dữ liệu ở trên (khi app đang đóng).
+- Chạy từ mã nguồn (`python main.pyw`) vẫn dùng đúng các file cũ trong thư mục dự án; vị trí file được quyết định tại `app_paths.py`.
+- **Phát hành cho người dùng tải từ trang web**: đẩy tag phiên bản lên GitHub (`git tag v3.93` rồi `git push origin v3.93`) → workflow `.github/workflows/release-windows.yml` tự chạy test, build .exe, tạo bộ cài + zip portable + `SHA256SUMS.txt` trên máy chủ Windows của GitHub và đăng lên **Releases**. Trang web (Khác → Tải ứng dụng Windows) tự lấy bản mới nhất. Điều kiện: repo `PeDrKi/japanese-dictionary-pdk` là **Public** (khớp `DESKTOP.repo` trong `js/desktopdl.js` của bản web), Actions đang bật (Settings → Actions → General), và tài khoản đẩy code có quyền sửa workflow (dùng Git Credential Manager đăng nhập trình duyệt thì mặc định đã có; nếu dùng token cá nhân thì token cần quyền `workflow`). Có thể chạy tay ở tab Actions để build thử (không đăng nếu bỏ trống tên tag).
+- Windows SmartScreen có thể cảnh báo "Unknown publisher" vì file chưa được ký số — bấm **More info → Run anyway**. Muốn hết cảnh báo cần mua chứng chỉ ký mã.
+- Mỗi lần ra phiên bản mới: sửa số phiên bản ở `packaging/installer.iss` và `packaging/version_info.txt` rồi chạy lại `build_windows.bat`.
+
 ## Chạy test
 
 ```bash

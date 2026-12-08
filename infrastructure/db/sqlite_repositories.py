@@ -27,20 +27,24 @@ class SqliteCardRepository:
 
     def get_all(self, *, type_filter=None, jlpt_filter=None, status_filter=None,
                 favorite_only=False, deck_id=None, search=None,
-                include_deleted=False, due_only=False, limit=None, offset=0, pos_filter=None):
+                include_deleted=False, due_only=False, limit=None, offset=0, pos_filter=None,
+                vault_id=None, name_kind_filter=None):
         return models.get_all_cards(
             type_filter=type_filter, jlpt_filter=jlpt_filter,
             status_filter=status_filter, favorite_only=favorite_only,
             deck_id=deck_id, search=search, include_deleted=include_deleted,
-            due_only=due_only, limit=limit, offset=offset, pos_filter=pos_filter,
+            due_only=due_only, limit=limit, offset=offset, pos_filter=pos_filter, vault_id=vault_id,
+            name_kind_filter=name_kind_filter,
         )
 
     def count(self, *, type_filter=None, jlpt_filter=None, status_filter=None,
-              favorite_only=False, deck_id=None, search=None, due_only=False, pos_filter=None):
+              favorite_only=False, deck_id=None, search=None, due_only=False, pos_filter=None,
+              vault_id=None, name_kind_filter=None):
         return models.count_cards(
             type_filter=type_filter, jlpt_filter=jlpt_filter,
             status_filter=status_filter, favorite_only=favorite_only,
-            deck_id=deck_id, search=search, due_only=due_only, pos_filter=pos_filter,
+            deck_id=deck_id, search=search, due_only=due_only, pos_filter=pos_filter, vault_id=vault_id,
+            name_kind_filter=name_kind_filter,
         )
 
     def get_due_count(self):
@@ -196,3 +200,31 @@ class SqliteMaterialRepository:
         if fn is None or name.startswith("_"):
             raise AttributeError(name)
         return fn
+
+
+class SqliteVaultRepository:
+    """Implements domain.repositories.VaultRepository (Kho thẻ)."""
+
+    def list(self):
+        return models.list_vaults()
+
+    def get(self, vault_id):
+        return models.get_vault(vault_id)
+
+    def add(self, name, icon=""):
+        return models.add_vault(name, icon)
+
+    def rename(self, vault_id, name, icon=None):
+        models.rename_vault(vault_id, name, icon)
+
+    def delete(self, vault_id):
+        return models.delete_vault(vault_id)
+
+    def move_cards(self, card_ids, vault_id):
+        return models.move_cards_to_vault(card_ids, vault_id)
+
+    def decks(self, vault_id):
+        return models.list_vault_decks(vault_id)
+
+    def move_deck(self, deck_id, vault_id):
+        return models.move_deck_to_vault(deck_id, vault_id)

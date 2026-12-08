@@ -1,5 +1,5 @@
 """
-ui/grammar_view.py — màn "📖 Ngữ pháp": danh sách mẫu câu bên trái, chi tiết (cấu tạo, giải thích, ví dụ) bên phải.
+ui/grammar_view.py — màn "Ngữ pháp": danh sách mẫu câu bên trái, chi tiết (cấu tạo, giải thích, ví dụ) bên phải.
 Cùng dữ liệu với tab Ngữ pháp của bản web (đồng bộ qua Supabase).
 """
 import logging
@@ -31,7 +31,7 @@ class GrammarDialog(ctk.CTkToplevel):
         super().__init__(master)
         self._svc, self._on_saved, self._gid = service, on_saved, gid
         g = (service.get_grammar(gid) if gid else None) or dict(preset or {})
-        self.title("✏️  Sửa ngữ pháp" if gid else "➕  Thêm ngữ pháp")
+        self.title("Sửa ngữ pháp" if gid else "Thêm ngữ pháp")
         self.geometry("560x680")
         self.minsize(480, 520)
         self.grab_set(); self.lift(); self.focus_force()
@@ -70,8 +70,8 @@ class GrammarDialog(ctk.CTkToplevel):
         ctk.CTkButton(bar, text="✕  Hủy", width=90, fg_color=("gray75", "gray35"), text_color=("gray10", "gray90"),
                       command=self.destroy).pack(side="left")
         if gid:
-            ctk.CTkButton(bar, text="🗑  Xóa", width=80, fg_color="#c0392b", hover_color="#922b21", command=self._delete).pack(side="left", padx=8)
-        ctk.CTkButton(bar, text="💾  Lưu", height=36, command=self._save).pack(side="right")
+            ctk.CTkButton(bar, text="Xóa", width=80, fg_color="#c0392b", hover_color="#922b21", command=self._delete).pack(side="left", padx=8)
+        ctk.CTkButton(bar, text="Lưu", height=36, command=self._save).pack(side="right")
         self.title_e.focus_set()
 
     def _save(self):
@@ -104,14 +104,14 @@ class GrammarView(ctk.CTkFrame):
 
         top = ctk.CTkFrame(self, corner_radius=0, fg_color=("gray90", "gray18"), height=50)
         top.grid(row=0, column=0, columnspan=2, sticky="ew")
-        ctk.CTkLabel(top, text="📖  Ngữ pháp", font=ctk.CTkFont(size=14, weight="bold")).pack(side="left", padx=14, pady=10)
+        ctk.CTkLabel(top, text="Ngữ pháp", font=ctk.CTkFont(size=14, weight="bold")).pack(side="left", padx=14, pady=10)
         self.search_e = ctk.CTkEntry(top, width=260, placeholder_text="Tìm mẫu câu, nghĩa, ví dụ…")
         self.search_e.pack(side="left", padx=8)
         self.search_e.bind("<KeyRelease>", lambda _: self._debounce())
         self.search_var = _EntryText(self.search_e)
         self.jlpt_menu = ctk.CTkOptionMenu(top, values=["Mọi cấp"] + list(JLPT_LEVELS), width=100, command=self._on_jlpt)
         self.jlpt_menu.pack(side="left", padx=4)
-        ctk.CTkButton(top, text="➕  Thêm", width=90, command=lambda: self.open_form(None)).pack(side="right", padx=14, pady=9)
+        ctk.CTkButton(top, text="Thêm", width=90, command=lambda: self.open_form(None)).pack(side="right", padx=14, pady=9)
         self.count_lbl = ctk.CTkLabel(top, text="", text_color=("gray40", "gray60"))
         self.count_lbl.pack(side="right", padx=8)
 
@@ -176,7 +176,7 @@ class GrammarView(ctk.CTkFrame):
             return
         head = ctk.CTkFrame(self.detail, fg_color="transparent"); head.pack(fill="x", padx=20, pady=(16, 4))
         ctk.CTkLabel(head, text=g["title"], font=ctk.CTkFont(family=JP_FONT, size=30, weight="bold")).pack(side="left")
-        ctk.CTkButton(head, text="✏️ Sửa", width=80, command=lambda: self.open_form(g["id"])).pack(side="right")
+        ctk.CTkButton(head, text="Sửa", width=80, command=lambda: self.open_form(g["id"])).pack(side="right")
         if g.get("jlpt_level"):
             ctk.CTkLabel(head, text=g["jlpt_level"], fg_color="#6C5CE7", corner_radius=8, text_color="white",
                          font=ctk.CTkFont(size=11, weight="bold"), width=40).pack(side="right", padx=10)

@@ -41,7 +41,8 @@ def spawn_detached() -> bool:
             main = os.path.normpath(os.path.join(os.path.dirname(__file__), "..", "main.pyw"))
             cmd = [exe, main, "--sync-only"]
         kw = dict(stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, close_fds=True,
-                  cwd=os.path.normpath(os.path.join(os.path.dirname(__file__), "..")))
+                  cwd=os.path.dirname(sys.executable) if getattr(sys, "frozen", False)
+                  else os.path.normpath(os.path.join(os.path.dirname(__file__), "..")))
         if os.name == "nt":
             kw["creationflags"] = 0x00000008 | 0x00000200 | 0x08000000   # DETACHED_PROCESS | NEW_PROCESS_GROUP | NO_WINDOW
         else:

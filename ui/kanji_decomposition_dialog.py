@@ -1,11 +1,11 @@
 """
-ui/kanji_decomposition_dialog.py — "🧩 Phân tích bộ" popup.
+ui/kanji_decomposition_dialog.py — "Phân tích bộ" popup.
 
 Shows a kanji broken down recursively into its component parts — e.g.
 暗 → 日 + 音, and since 音 is itself decomposable, 音 → 立 + 日 — using
 application/decomposition_service.py. Each character's breakdown comes
 from a bundled offline dataset (infrastructure/kanji_ids.py) UNLESS the
-person has overridden it themselves via the "✏️ Sửa" button here, which
+person has overridden it themselves via the "Sửa" button here, which
 always wins for that character (application/decomposition_service.py's
 get_override/set_override/clear_override).
 
@@ -44,7 +44,7 @@ class KanjiDecompositionDialog(ctk.CTkToplevel):
                      font=ctk.CTkFont(size=14, weight="bold")).pack(side="left")
 
         has_override = self._service.get_override(self._character) is not None
-        ctk.CTkButton(header, text="✏️ Sửa", width=72, height=28,
+        ctk.CTkButton(header, text="Sửa", width=72, height=28,
                      command=self._edit_override).pack(side="right")
         if has_override:
             ctk.CTkButton(header, text="↺ Dùng lại tự động", width=140, height=28,
@@ -52,7 +52,7 @@ class KanjiDecompositionDialog(ctk.CTkToplevel):
                          text_color=("gray30", "gray80"),
                          command=self._reset_override).pack(side="right", padx=(0, 6))
 
-        badge_text = "✏️ Bạn đã tự sửa bộ phận của chữ này" if has_override else "🤖 Dữ liệu tách bộ tự động"
+        badge_text = "Bạn đã tự sửa bộ phận của chữ này" if has_override else "🤖 Dữ liệu tách bộ tự động"
         ctk.CTkLabel(self, text=badge_text, font=ctk.CTkFont(size=10),
                      text_color=("gray50", "gray55"), anchor="w").pack(fill="x", padx=16, pady=(0, 4))
         ctk.CTkLabel(
@@ -224,7 +224,7 @@ class KanjiDecompositionDialog(ctk.CTkToplevel):
 
 
 class EditPartsDialog(ctk.CTkToplevel):
-    """"✏️ Sửa" — let the person type, from scratch, exactly which
+    """"Sửa" — let the person type, from scratch, exactly which
     characters `character` is made of. Each character typed (spaces
     ignored) becomes one component — no IDS-operator syntax needed, since
     the graph doesn't display operators anyway."""
@@ -260,7 +260,7 @@ class EditPartsDialog(ctk.CTkToplevel):
                      font=ctk.CTkFont(size=10), text_color=("gray55", "gray50"),
                      anchor="w").pack(fill="x", padx=20)
 
-        ctk.CTkButton(self, text="💾  Lưu", height=38, command=self._save
+        ctk.CTkButton(self, text="Lưu", height=38, command=self._save
                      ).pack(fill="x", padx=20, pady=(20, 8))
 
     def _save(self):

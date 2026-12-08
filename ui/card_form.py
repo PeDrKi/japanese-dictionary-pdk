@@ -11,6 +11,8 @@ from infrastructure import translate as translate_api
 from domain.kana import kana_to_romaji
 from domain.validators import validate_required, resolve_romaji_source, build_card_data, truncate, normalize_multi_reading
 from ui.media_picker import MediaPicker
+from ui.pos_picker import PosPicker
+from domain.senses import MAX_SENSES, NAME_KIND_ORDER, NAME_KINDS, parse_senses
 from constants import (
     CARD_TYPES, CARD_STATUSES, JLPT_LEVELS_OPT,
     TYPE_KANJI, TYPE_VOCAB, TYPE_HIRAGANA, TYPE_KATAKANA, STATUS_NEW,
@@ -22,8 +24,6 @@ import logging
 logger = logging.getLogger(__name__)
 
 
-POS_NONE = "— chưa chọn —"
-_POS_BY_LABEL = {v: k for k, v in POS_LABELS.items()}
 
 class CardForm(ctk.CTkToplevel):
     def __init__(self, master, card_service, on_save, card=None, preset=None):
@@ -33,7 +33,7 @@ class CardForm(ctk.CTkToplevel):
         self._card_service = card_service
         self.on_save = on_save
         self.card    = card
-        self.title("✏️  Sửa thẻ" if card else "➕  Thêm thẻ mới")
+        self.title("Sửa thẻ" if card else "Thêm thẻ mới")
         self.geometry("620x720")
         self.resizable(False, True)
         self.grab_set()
@@ -65,7 +65,9 @@ class CardForm(ctk.CTkToplevel):
         self._build_readings(scroll)       # dynamic — rebuilt on type change
         self._build_romaji(scroll)
         self._build_meanings(scroll)
-        self._build_advanced(scroll)       # ví dụ, trạng thái, nguồn, media, ghi chú (thu gọn)
+        self._build_advanced(scroll)
+        self._build_name_senses(scroll)    # Tên riêng + nghĩa / từ loại khác (chỉ thẻ từ vựng), nằm trước 'Tùy chọn thêm'
+        self._sync_ns_visibility()       # ví dụ, trạng thái, nguồn, media, ghi chú (thu gọn)
         self._build_buttons()
         if not self.card:
             self._wire_autofill()
@@ -87,6 +89,112 @@ class CardForm(ctk.CTkToplevel):
         self._build_media(self._adv_frame)
         self._build_notes(self._adv_frame)
         self._apply_adv()
+
+    # ── Tên riêng + nhiều nghĩa / từ loại (schema bản 15) ─────────────────────
+
+    _NK_NONE = "— Không —"
+
+    def _build_name_senses(self, scroll):
+        f = self._ns_frame = ctk.CTkFrame(scroll, fg_color="transparent")
+        self._sense_rows = []
+        self._nk_var = ctk.StringVar(value=self._NK_NONE)
+        self._lbl(f, "Tên riêng / nhóm")
+        self._nk_menu = ctk.CTkOptionMenu(f, values=[self._NK_NONE], variable=self._nk_var, width=200,
+                                          command=lambda _v: self._render_extra_fields())
+        self._nk_menu.pack(anchor="w", padx=20)
+        self._extra_box = ctk.CTkFrame(f, fg_color="transparent")
+        self._extra_box.pack(fill="x", padx=20)
+        self._extra_entries = {}
+        self._extra_vals = {}
+        self._refresh_groups()
+        self._lbl(f, "Nghĩa / từ loại khác")
+        self._sense_box = ctk.CTkFrame(f, fg_color="transparent")
+        self._sense_box.pack(fill="x", padx=20)
+        self._sense_add_btn = ctk.CTkButton(f, text="+ Thêm nghĩa", width=120, height=28, command=lambda: self._add_sense_row())
+        self._sense_add_btn.pack(anchor="w", padx=20, pady=(6, 0))
+
+    def _refresh_groups(self):
+        """Nạp lại danh sách nhóm từ riêng (nhóm có sẵn + tự tạo) vào ô chọn."""
+        from domain import groups as G
+        try:
+            from database.models import list_card_groups
+            list_card_groups()
+        except Exception:
+            pass
+        self._groups = G.all_name_groups()
+        self._nk_by_label = {g["name"]: g["key"] for g in self._groups}
+        self._nk_menu.configure(values=[self._NK_NONE] + [g["name"] for g in self._groups])
+
+    def _render_extra_fields(self):
+        """Ô nhập các trường riêng của nhóm đang chọn (giữ giá trị đã gõ khi đổi nhóm)."""
+        for k, e in self._extra_entries.items():
+            self._extra_vals[k] = e.get()
+        for w in self._extra_box.winfo_children():
+            w.destroy()
+        self._extra_entries = {}
+        key = self._nk_by_label.get(self._nk_var.get())
+        g = next((x for x in self._groups if x["key"] == key), None)
+        for fld in (g["fields"] if g else []):
+            ctk.CTkLabel(self._extra_box, text=fld["label"], anchor="w", font=ctk.CTkFont(size=11)).pack(anchor="w", pady=(6, 0))
+            e = ctk.CTkEntry(self._extra_box, width=260)
+            e.pack(anchor="w")
+            if self._extra_vals.get(fld["k"]):
+                e.insert(0, self._extra_vals[fld["k"]])
+            self._extra_entries[fld["k"]] = e
+
+    def _get_extra(self):
+        if self.type_var.get() != TYPE_VOCAB or not self._get_name_kind():
+            return None
+        return {k: e.get().strip() for k, e in self._extra_entries.items() if e.get().strip()} or None
+
+    def _sync_ns_visibility(self):
+        if self.type_var.get() == TYPE_VOCAB:
+            self._ns_frame.pack(fill="x", before=self._adv_btn)
+        else:
+            self._ns_frame.pack_forget()
+
+    def _add_sense_row(self, data=None):
+        if len(self._sense_rows) >= MAX_SENSES:
+            return
+        data = data or {}
+        box = ctk.CTkFrame(self._sense_box, fg_color=("gray90", "gray20"), corner_radius=8)
+        box.pack(fill="x", pady=3)
+        top = ctk.CTkFrame(box, fg_color="transparent"); top.pack(fill="x", padx=8, pady=(6, 2))
+        picker = PosPicker(top, mode="form", parent_width=120, kid_width=110)
+        picker.pack(side="left")
+        picker.set(data.get("pos"))
+        row = {"box": box, "pos": picker}
+        ctk.CTkButton(top, text="✕", width=28, height=28, fg_color="transparent", text_color=("gray30", "gray70"),
+                      hover_color=("gray80", "gray30"), command=lambda r=row: self._remove_sense_row(r)).pack(side="right")
+        bot = ctk.CTkFrame(box, fg_color="transparent"); bot.pack(fill="x", padx=8, pady=(0, 6))
+        row["reading"] = ctk.CTkEntry(bot, placeholder_text="Cách đọc", width=130, font=ctk.CTkFont(family="Noto Sans JP", size=13))
+        row["reading"].pack(side="left")
+        row["meaning"] = ctk.CTkEntry(bot, placeholder_text="Nghĩa")
+        row["meaning"].pack(side="left", fill="x", expand=True, padx=(6, 0))
+        if data.get("reading"): row["reading"].insert(0, data["reading"])
+        if data.get("meaning"): row["meaning"].insert(0, data["meaning"])
+        self._sense_rows.append(row)
+        self._sense_add_btn.configure(state="normal" if len(self._sense_rows) < MAX_SENSES else "disabled")
+
+    def _remove_sense_row(self, row):
+        row["box"].destroy()
+        self._sense_rows.remove(row)
+        self._sense_add_btn.configure(state="normal")
+
+    def _clear_senses(self):
+        for r in list(self._sense_rows):
+            r["box"].destroy()
+        self._sense_rows.clear()
+        self._sense_add_btn.configure(state="normal")
+
+    def _get_senses(self) -> list:
+        if self.type_var.get() != TYPE_VOCAB:
+            return []
+        return [{"pos": r["pos"].get() or "", "reading": r["reading"].get().strip(), "meaning": r["meaning"].get().strip()}
+                for r in self._sense_rows]
+
+    def _get_name_kind(self):
+        return self._nk_by_label.get(self._nk_var.get()) if self.type_var.get() == TYPE_VOCAB else None
 
     def _toggle_adv(self):
         self._adv_open = not self._adv_open
@@ -164,7 +272,7 @@ class CardForm(ctk.CTkToplevel):
         bar.pack_propagate(False)
         bar.grid_columnconfigure(0, weight=1)
 
-        ctk.CTkLabel(bar, text="🔍 Jisho:",
+        ctk.CTkLabel(bar, text="Jisho:",
                      font=ctk.CTkFont(size=12, weight="bold")
                      ).grid(row=0, column=0, padx=(14, 6), pady=12, sticky="w")
 
@@ -203,9 +311,8 @@ class CardForm(ctk.CTkToplevel):
                           ).grid(row=1, column=0, sticky="w")
         ctk.CTkOptionMenu(row, values=JLPT_LEVELS_OPT, variable=self.jlpt_var,
                           width=120).grid(row=1, column=1, sticky="w", padx=(20, 0))
-        self.pos_var = ctk.StringVar(value=POS_NONE)
-        ctk.CTkOptionMenu(row, values=[POS_NONE] + [POS_LABELS[k] for k in CARD_POS], variable=self.pos_var,
-                          width=190).grid(row=1, column=2, sticky="w", padx=(20, 0))
+        self.pos_picker = PosPicker(row, mode="form", parent_width=130, kid_width=130)
+        self.pos_picker.grid(row=1, column=2, sticky="w", padx=(20, 0))
 
     def _build_character(self, f):
         """Main character entry."""
@@ -247,12 +354,12 @@ class CardForm(ctk.CTkToplevel):
             self.readings_frame.grid_columnconfigure(1, weight=1)
             self._build_multi_reading_column(
                 self.readings_frame, row=0, col=0,
-                label_text="Âm On-yomi", placeholder="VD: ウ",
-                initial_value=prefill.get("reading_on"), entries_attr="on_entries")
-            self._build_multi_reading_column(
-                self.readings_frame, row=0, col=1,
                 label_text="Âm Kun-yomi", placeholder="VD: あめ",
                 initial_value=prefill.get("reading_kun"), entries_attr="kun_entries")
+            self._build_multi_reading_column(
+                self.readings_frame, row=0, col=1,
+                label_text="Âm On-yomi", placeholder="VD: ウ",
+                initial_value=prefill.get("reading_on"), entries_attr="on_entries")
             self._build_hanviet_field(self.readings_frame, row=1, prefill=prefill)
             self._build_stroke_field(self.readings_frame, row=3, prefill=prefill)
         elif t == TYPE_VOCAB:
@@ -387,7 +494,7 @@ class CardForm(ctk.CTkToplevel):
         row = ctk.CTkFrame(f, fg_color="transparent")
         row.pack(fill="x", padx=20, pady=(4, 0))
         self._translate_btn = ctk.CTkButton(
-            row, text="💡 Gợi ý dịch từ nghĩa Anh", height=24,
+            row, text="Gợi ý dịch từ nghĩa Anh", height=24,
             fg_color=("gray80", "gray28"), text_color=("gray10", "gray90"),
             font=ctk.CTkFont(size=11), command=self._suggest_translation)
         self._translate_btn.pack(side="left")
@@ -455,7 +562,7 @@ class CardForm(ctk.CTkToplevel):
         ctk.CTkButton(btns, text="✕  Hủy",
                       fg_color=("gray75", "gray35"), text_color=("gray10", "gray90"),
                       command=self.destroy, width=100).pack(side="left")
-        ctk.CTkButton(btns, text="💾  Lưu thẻ  (Ctrl+S)",
+        ctk.CTkButton(btns, text="Lưu thẻ  (Ctrl+S)",
                       command=self._save, height=38).pack(side="right")
         if not self.card:
             # Only for "add new" — editing an existing card is a one-off action.
@@ -474,6 +581,7 @@ class CardForm(ctk.CTkToplevel):
 
     def _on_type_change(self, _=None):
         self._build_readings()
+        self._sync_ns_visibility()
 
     # ── Romaji auto-generate ──────────────────────────────────────────────────
 
@@ -659,7 +767,16 @@ class CardForm(ctk.CTkToplevel):
         self.type_var.set(c.get("type", TYPE_VOCAB))
         self._build_readings(prefill=c)
         self.jlpt_var.set(c.get("jlpt_level") or "")
-        self.pos_var.set(POS_LABELS.get(c.get("pos"), POS_NONE))
+        self.pos_picker.set(c.get("pos"))
+        self._sync_ns_visibility()
+        from domain.groups import parse_extra, name_kind_label
+        self._refresh_groups()
+        self._nk_var.set(name_kind_label(c.get("name_kind")) or self._NK_NONE)
+        self._extra_vals = parse_extra(c.get("extra"))
+        self._render_extra_fields()
+        self._clear_senses()
+        for sd in parse_senses(c.get("senses")):
+            self._add_sense_row(sd)
         self.char_entry.insert(0, c.get("character", ""))
         self.romaji_entry.insert(0, c.get("romaji", "") or "")
         self.meaning_vi_entry.insert(0, c.get("meaning_vi", "") or "")
@@ -721,7 +838,8 @@ class CardForm(ctk.CTkToplevel):
             d = dupes[0]
             if not messagebox.askyesno("Trùng lặp",
                     f'Thẻ "{char}" ({card_type}) đã tồn tại!\n\n'
-                    f'  ID: {d.get("id")}  Nghĩa: {d.get("meaning_vi","—")}\n\n'
+                    f'  Nghĩa: {d.get("meaning_vi","—")}\n'
+                    + (f'  📦 Thẻ này đang được cất trong kho "{d["vault_name"]}"\n' if d.get("vault_name") else '') + '\n'
                     f'Vẫn muốn lưu thêm bản này?', parent=self):
                 return
 
@@ -740,7 +858,10 @@ class CardForm(ctk.CTkToplevel):
             example_vi=self.example_vi_entry.get().strip(),
             stroke_count=self._get_stroke_count(),
             jlpt_level=self.jlpt_var.get(),
-            pos=_POS_BY_LABEL.get(self.pos_var.get()),
+            pos=self.pos_picker.get(),
+            name_kind=self._get_name_kind(),
+            extra=self._get_extra(),
+            senses=self._get_senses(),
             status=self.status_var.get(),     # chỉ dùng khi thêm thẻ mới (=new); sửa thẻ không đổi trạng thái
             is_favorite=self.fav_var.get(),
             source=self.source_entry.get().strip(),
@@ -771,6 +892,10 @@ class CardForm(ctk.CTkToplevel):
         self.notes_text.delete("1.0", "end")
         self.fav_var.set(False)
         self.status_var.set(STATUS_NEW)
+        self._nk_var.set(self._NK_NONE)
+        self._extra_vals = {}
+        self._render_extra_fields()
+        self._clear_senses()
 
         self._build_readings()   # rebuilds on/kun/kana/hanviet/stroke fields empty
         self._media_picker.reset()

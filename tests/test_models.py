@@ -461,3 +461,19 @@ def test_add_deck_duplicate_name_raises_dberror(fresh_db):
     models.add_deck("Cùng tên")
     with pytest.raises(DBError):
         models.add_deck("Cùng tên")
+
+
+def test_pos_filter_two_level(fresh_db):
+    """Lọc từ loại 2 cấp: 'verb*' = mọi động từ, 'adj*' = mọi tính từ, mã con = đúng loại đó (cả list lẫn count)."""
+    for ch, pos in (("走る", "verb"), ("飲む", "verb1"), ("食べる", "verb2"), ("来る", "verb3"),
+                    ("高い", "adj_i"), ("静か", "adj_na"), ("本", "noun")):
+        models.add_card(card_payload(character=ch, meaning_vi=ch, pos=pos, type="vocab"))
+    chars = lambda **kw: sorted(c["character"] for c in models.get_all_cards(**kw))
+    assert chars(pos_filter="verb*") == sorted(["走る", "飲む", "食べる", "来る"])
+    assert chars(pos_filter="verb") == ["走る"]
+    assert chars(pos_filter="verb1") == ["飲む"]
+    assert chars(pos_filter="adj*") == sorted(["高い", "静か"])
+    assert chars(pos_filter="adj_na") == ["静か"]
+    assert chars(pos_filter="noun") == ["本"]
+    assert models.count_cards(pos_filter="verb*") == 4 and models.count_cards(pos_filter="adj*") == 2
+    assert models.count_cards(pos_filter="adj_i") == 1

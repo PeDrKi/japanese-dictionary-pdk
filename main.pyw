@@ -1,23 +1,24 @@
 import sys, os, logging
-sys.path.insert(0, os.path.dirname(__file__))
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from app_paths import log_path as _log_path
 
 # Chế độ ngầm: chỉ đồng bộ rồi thoát (không import giao diện). App tự gọi khi đóng cửa sổ.
 if "--sync-only" in sys.argv:
     import logging as _lg
     _lg.basicConfig(level=_lg.INFO, format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
-                    handlers=[_lg.FileHandler(os.path.join(os.path.dirname(__file__), "app.log"), encoding="utf-8")])
+                    handlers=[_lg.FileHandler(_log_path(), encoding="utf-8")])
     from infrastructure.sync_worker import run as _run_sync
     sys.exit(_run_sync())
 
 # ── Logging setup ─────────────────────────────────────────────────────────────
-LOG_PATH = os.path.join(os.path.dirname(__file__), "app.log")
+LOG_PATH = _log_path()
+_handlers = [logging.FileHandler(LOG_PATH, encoding="utf-8")]
+if sys.stdout is not None:                      # bản .exe không có cửa sổ console → stdout là None
+    _handlers.append(logging.StreamHandler(sys.stdout))
 logging.basicConfig(
     level=logging.INFO,
     format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
-    handlers=[
-        logging.FileHandler(LOG_PATH, encoding="utf-8"),
-        logging.StreamHandler(sys.stdout),
-    ]
+    handlers=_handlers,
 )
 logger = logging.getLogger(__name__)
 
@@ -58,7 +59,7 @@ def main():
         from tkinter import messagebox
         root = tk.Tk(); root.withdraw()
         messagebox.showerror("Lỗi khởi động",
-            f"Không thể khởi tạo database:\n{e}\n\nKiểm tra file app.log.")
+            f"Không thể khởi tạo database:\n{e}\n\nKiểm tra file app.log:\n{LOG_PATH}")
         sys.exit(1)
 
     # ── Composition root: wire concrete implementations here, nowhere else ──
@@ -75,6 +76,14 @@ def main():
               deck_service=deck_service, study_service=study_service,
               decomposition_service=decomposition_service,
               radical_service=radical_service, material_service=material_service)
+    if os.name == "nt":                          # CTk tự đặt icon mặc định sau ~200ms → đặt lại icon của app sau đó
+        def _set_icon():
+            try:
+                from app_paths import resource_path
+                app.iconbitmap(resource_path("assets", "app.ico"))
+            except Exception:
+                pass
+        app.after(300, _set_icon)
     app.mainloop()
     logger.info("App closed.")
 

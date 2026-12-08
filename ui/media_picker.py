@@ -34,7 +34,7 @@ class MediaPicker(ctk.CTkFrame):
     def _build(self):
         self.grid_columnconfigure(1, weight=1)
 
-        ctk.CTkButton(self, text="🔊 Chọn âm thanh", width=140,
+        ctk.CTkButton(self, text="Chọn âm thanh", width=140,
                       command=self._pick_audio).grid(row=0, column=0, sticky="w")
         self._audio_lbl = ctk.CTkLabel(self, text="", font=ctk.CTkFont(size=11),
                                         text_color=("gray50", "gray55"), anchor="w")
@@ -43,7 +43,7 @@ class MediaPicker(ctk.CTkFrame):
                       text_color=("gray10", "gray90"),
                       command=self._clear_audio).grid(row=0, column=2, sticky="w")
 
-        ctk.CTkButton(self, text="🖼️ Chọn ảnh", width=140,
+        ctk.CTkButton(self, text="Chọn ảnh", width=140,
                       command=self._pick_image).grid(row=1, column=0, sticky="w", pady=(8, 0))
         self._image_lbl = ctk.CTkLabel(self, text="", font=ctk.CTkFont(size=11),
                                         text_color=("gray50", "gray55"), anchor="w")

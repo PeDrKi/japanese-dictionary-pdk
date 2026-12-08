@@ -3,6 +3,7 @@ typing_practice.py — Typing practice mode.
 Shows a card → user types the correct answer (kana/romaji/meaning).
 Checks answer with flexible matching (case-insensitive, trim, romaji variants).
 """
+import re
 import customtkinter as ctk
 import random
 import logging
@@ -18,73 +19,63 @@ from constants import (
 logger = logging.getLogger(__name__)
 
 
+def _split_readings(raw):
+    return [x.strip() for x in re.split(r"[、,，/；;]+", raw or "") if x.strip()]
+
+
 def expand_kana_items(cards, split_readings: bool = True):
     """
-    Turn a list of cards into the flat list of "kana" quiz items actually
-    asked. With split_readings=True, a kanji card's on-yomi/kun-yomi
-    (each "、"-separated, see domain.validators.normalize_multi_reading)
-    are expanded into one item per individual reading, tagged with which
-    reading it is — so a kanji like 月 (on: げつ、がつ / kun: つき)
-    produces 3 separate quiz items instead of 1. With split_readings=False,
-    each card stays a single item (any of its readings is accepted).
+    Danh sách câu hỏi cho chế độ "kana". Mỗi thẻ là MỘT câu hỏi. Kanji có
+    nhiều âm on/kun: gõ BẤT KỲ âm nào cũng được tính đúng (item["_readings"]
+    giữ mọi âm hợp lệ để hiện các âm còn lại sau khi trả lời). Tham số
+    split_readings giữ lại cho tương thích, không còn tác dụng.
     """
-    if not split_readings:
-        return [dict(c) for c in cards]
-
     items = []
     for c in cards:
-        t = c.get("type", "")
-        if t == "kanji":
-            on_list  = [x.strip() for x in (c.get("reading_on")  or "").split("、") if x.strip()]
-            kun_list = [x.strip() for x in (c.get("reading_kun") or "").split("、") if x.strip()]
-            readings = [("on", v) for v in on_list] + [("kun", v) for v in kun_list]
+        if c.get("type", "") == "kanji":
+            readings = ([("on", v) for v in _split_readings(c.get("reading_on"))]
+                        + [("kun", v) for v in _split_readings(c.get("reading_kun"))])
             if not readings:
                 continue
-            total = len(readings)
-            for idx, (rtype, val) in enumerate(readings, start=1):
-                item = dict(c)
-                item["_reading_type"]  = rtype
-                item["_reading_value"] = val
-                item["_reading_pos"]   = f"{idx}/{total}" if total > 1 else ""
-                items.append(item)
+            item = dict(c)
+            item["_reading_type"] = "kana"
+            item["_readings"] = readings
+            item["_reading_pos"] = ""
+            items.append(item)
         else:
             kana = c.get("reading_kana") or c.get("reading_kun") or ""
             if not kana:
                 continue
             item = dict(c)
-            item["_reading_type"]  = "kana"
+            item["_reading_type"] = "kana"
             item["_reading_value"] = kana
-            item["_reading_pos"]   = ""
+            item["_reading_pos"] = ""
             items.append(item)
     return items
 
 
 def expand_reading_items(cards, kind: str):
     """
-    Giống expand_kana_items nhưng CHỈ lấy 1 loại âm đọc duy nhất (on-yomi
-    HOẶC kun-yomi, không trộn cả hai) — dùng cho 2 chế độ "Âm On-yomi" /
-    "Âm Kun-yomi" tách riêng trong Luyện gõ. Mỗi âm đọc (cách nhau bằng
-    "、", xem domain.validators.normalize_multi_reading) được tách thành
-    1 câu hỏi riêng, vd 月 kun-yomi "つき" chỉ có 1 câu, còn on-yomi
-    "げつ、がつ" tách thành 2 câu.
+    Chế độ "Âm On-yomi" / "Âm Kun-yomi": mỗi kanji một câu hỏi, gõ bất kỳ
+    âm nào của loại đó đều đúng; các âm còn lại được hiện sau khi trả lời.
     """
-    field = f"reading_{kind}"
     items = []
     for c in cards:
         if c.get("type") != "kanji":
             continue
-        raw = c.get(field) or ""
-        vals = [x.strip() for x in raw.split("、") if x.strip()]
+        vals = _split_readings(c.get(f"reading_{kind}"))
         if not vals:
             continue
-        total = len(vals)
-        for idx, val in enumerate(vals, start=1):
-            item = dict(c)
-            item["_reading_type"]  = kind
-            item["_reading_value"] = val
-            item["_reading_pos"]   = f"{idx}/{total}" if total > 1 else ""
-            items.append(item)
+        item = dict(c)
+        item["_reading_type"] = kind
+        item["_readings"] = [(kind, v) for v in vals]
+        item["_reading_pos"] = ""
+        items.append(item)
     return items
+
+
+def _kata_to_hira(s):
+    return "".join(chr(ord(ch) - 0x60) if "ァ" <= ch <= "ヶ" else ch for ch in (s or ""))
 
 
 class TypingView(ctk.CTkToplevel):
@@ -104,7 +95,7 @@ class TypingView(ctk.CTkToplevel):
     def __init__(self, master, cards: list, study_service, ask_mode: str = "meaning",
                  split_readings: bool = True):
         super().__init__(master)
-        self.title("⌨️  Luyện gõ")
+        self.title("Luyện gõ")
         self.geometry("560x500")
         self.resizable(False, False)
         self.lift(); self.focus_force()
@@ -145,7 +136,12 @@ class TypingView(ctk.CTkToplevel):
                       corner_radius=6,
                       fg_color=("gray75","gray35"), text_color=("gray10","gray90"),
                       command=self._finish
-                      ).grid(row=0, column=1, padx=14, pady=6)
+                      ).grid(row=0, column=2, padx=(4,14), pady=6)
+        from ui import vault_ui
+        if vault_ui.enabled():
+            ctk.CTkButton(prog, text="Cất", width=70, height=28, corner_radius=6,
+                          fg_color=("gray75","gray35"), text_color=("gray10","gray90"),
+                          command=self._stash).grid(row=0, column=1, padx=4, pady=6)
 
         self._bar_bg   = ctk.CTkFrame(self, fg_color=("gray80","gray30"),
                                        height=4, corner_radius=0)
@@ -218,6 +214,15 @@ class TypingView(ctk.CTkToplevel):
 
     # ── Session logic ─────────────────────────────────────────────────────────
 
+    def _stash(self):
+        """Cất thẻ đang hỏi vào kho (luôn hỏi chọn kho) và bỏ mọi mục của thẻ khỏi phiên."""
+        from ui import vault_ui
+        if not self._current or self._answered:
+            return
+        if vault_ui.stash_in_session(self, self._current["id"], self._queue, self._cards, self._session_items):
+            self._current = None
+            self._next()
+
     def _build_session_items(self):
         """Expand self._cards into the flat list of items actually asked."""
         if self._ask_mode == "kana":
@@ -275,7 +280,8 @@ class TypingView(ctk.CTkToplevel):
             pos   = c.get("_reading_pos")
             label = {"on": "âm ON-yomi", "kun": "âm KUN-yomi",
                      "kana": "cách đọc"}.get(rtype, "cách đọc")
-            suffix = f"  ({pos})" if pos else ""
+            n = len(c.get("_readings") or [])
+            suffix = f" — có {n} âm, gõ một âm bất kỳ" if n > 1 else ""
             self._prompt_lbl.configure(text=f"Nhập {label}{suffix}:")
         elif self._ask_mode == "hanviet":
             # Show on-yomi/kana as hint (khác hệ chữ nên không lộ đáp án)
@@ -286,7 +292,8 @@ class TypingView(ctk.CTkToplevel):
             hint = c.get("romaji","") or ""
             pos = c.get("_reading_pos")
             label = "âm ON-yomi" if self._ask_mode == "on" else "âm KUN-yomi"
-            suffix = f"  ({pos})" if pos else ""
+            n = len(c.get("_readings") or [])
+            suffix = f" — có {n} âm, gõ một âm bất kỳ" if n > 1 else ""
             self._prompt_lbl.configure(text=f"Nhập {label}{suffix}:")
 
         self._hint_lbl.configure(text=hint)
@@ -305,13 +312,17 @@ class TypingView(ctk.CTkToplevel):
         if correct:
             self._correct += 1
             self._input.configure(border_color=COLOR_GREEN)
+            rest = []
+            if self._current.get("_readings"):
+                a = _kata_to_hira(answer.strip()).lower()
+                rest = [v for v in correct_answers if _kata_to_hira(v).lower() != a]
             self._feedback_lbl.configure(
-                text=f"✅  Chính xác!",
+                text="✅  Chính xác!" + (f"  Các âm còn lại: {' / '.join(rest)}" if rest else ""),
                 text_color=COLOR_GREEN)
         else:
             self._wrong += 1
             self._input.configure(border_color=COLOR_RED)
-            shown = " / ".join(correct_answers[:3])
+            shown = " / ".join(correct_answers[:12 if self._current.get("_readings") else 3])
             self._feedback_lbl.configure(
                 text=f"❌  Sai!  Đáp án đúng: {shown}",
                 text_color=COLOR_RED)
@@ -325,7 +336,7 @@ class TypingView(ctk.CTkToplevel):
         except Exception as e:
             logger.warning(f"Failed to log study result for card {self._current['id']}: {e}")
 
-        self.after(self._NEXT_DELAY_MS,
+        self.after(self._NEXT_DELAY_MS + (2500 if (correct and self._current.get("_readings") and len(self._current["_readings"]) > 1) else 0),
                    lambda: (self._next() if self.winfo_exists() else None))
 
     def _is_correct(self, answer: str) -> tuple[bool, list]:
@@ -348,7 +359,8 @@ class TypingView(ctk.CTkToplevel):
             # Also accept individual words (comma-separated)
             for v in [vi, en]:
                 if v:
-                    for part in v.replace("、","、").split(","):
+                    # chỉ cần nhập 1 trong các nghĩa, vd. "Tháng / Mặt trăng" → "Tháng" hoặc "Mặt trăng"
+                    for part in re.split(r"[,;/，；、]", v):
                         p = part.strip()
                         if p and p not in correct_answers:
                             correct_answers.append(p)
@@ -361,8 +373,9 @@ class TypingView(ctk.CTkToplevel):
             if kana and not romaji:
                 correct_answers.append(kana_to_romaji(kana))
         elif self._ask_mode == "kana":
-            if "_reading_value" in c:
-                # Split mode: this item targets exactly one reading.
+            if c.get("_readings"):
+                correct_answers = [v for _, v in c["_readings"]]
+            elif "_reading_value" in c:
                 correct_answers = [c["_reading_value"]]
             else:
                 # Legacy/unsplit mode: accept any on/kun/kana reading.
@@ -377,8 +390,14 @@ class TypingView(ctk.CTkToplevel):
             hv = c.get("reading_hanviet","")
             correct_answers = [hv] if hv else []
         elif self._ask_mode in ("on", "kun"):
-            correct_answers = [c["_reading_value"]] if "_reading_value" in c else []
+            if c.get("_readings"):
+                correct_answers = [v for _, v in c["_readings"]]
+            elif "_reading_value" in c:
+                correct_answers = [c["_reading_value"]]
 
+        if self._ask_mode in ("kana", "on", "kun"):
+            norm = lambda s: _kata_to_hira(s).strip().lower() if s else ""
+            ans = norm(answer)
         normed = [norm(a) for a in correct_answers if a]
 
         # Direct match
@@ -407,12 +426,14 @@ class TypingView(ctk.CTkToplevel):
             elif self._ask_mode == "romaji":
                 correct_answers = [c.get("romaji","")]
             elif self._ask_mode == "kana":
-                correct_answers = [c.get("_reading_value") or
-                                    c.get("reading_kana","") or c.get("reading_kun","")]
+                correct_answers = ([v for _, v in c["_readings"]] if c.get("_readings") else
+                                   [c.get("_reading_value") or
+                                    c.get("reading_kana","") or c.get("reading_kun","")])
             elif self._ask_mode == "hanviet":
                 correct_answers = [c.get("reading_hanviet","")]
             elif self._ask_mode in ("on", "kun"):
-                correct_answers = [c.get("_reading_value","")]
+                correct_answers = ([v for _, v in c["_readings"]] if c.get("_readings")
+                                   else [c.get("_reading_value","")])
             shown = " / ".join(a for a in correct_answers if a)
             self._feedback_lbl.configure(
                 text=f"⏭  Đã bỏ qua.  Đáp án: {shown}",
@@ -442,7 +463,7 @@ class TypingView(ctk.CTkToplevel):
         for w in self.winfo_children():
             w.destroy()
 
-        ctk.CTkLabel(self, text="⌨️  Kết quả Luyện gõ",
+        ctk.CTkLabel(self, text="Kết quả Luyện gõ",
                      font=ctk.CTkFont(size=20, weight="bold")).pack(pady=(40,20))
 
         stats = ctk.CTkFrame(self, fg_color=("gray85","gray20"), corner_radius=12)
@@ -450,8 +471,8 @@ class TypingView(ctk.CTkToplevel):
         for label, val, color in [
             ("✅  Đúng",         str(self._correct), COLOR_GREEN),
             ("❌  Sai / Bỏ qua", str(self._wrong),   COLOR_RED),
-            ("📊  Chính xác",    f"{acc}%",           COLOR_BLUE),
-            ("📚  Tổng thẻ",     str(len(self._cards)), "gray"),
+            ("Chính xác",    f"{acc}%",           COLOR_BLUE),
+            ("Tổng thẻ",     str(len(self._cards)), "gray"),
         ]:
             row = ctk.CTkFrame(stats, fg_color="transparent")
             row.pack(fill="x", padx=20, pady=6)
@@ -467,7 +488,7 @@ class TypingView(ctk.CTkToplevel):
                       fg_color=("gray75","gray35"), text_color=("gray10","gray90"),
                       command=self.destroy, height=42
                       ).pack(side="left", fill="x", expand=True, padx=(0,8))
-        ctk.CTkButton(btn_row, text="🔄  Làm lại",
+        ctk.CTkButton(btn_row, text="Làm lại",
                       command=self._restart, height=42
                       ).pack(side="right", fill="x", expand=True, padx=(8,0))
 
@@ -487,7 +508,7 @@ class TypingLauncher(ctk.CTkToplevel):
         self._deck_service  = deck_service
         self._study_service = study_service
         self._default_due_only = default_due_only
-        self.title("⌨️  Luyện gõ")
+        self.title("Luyện gõ")
         self.geometry("420x560")
         self.minsize(420, 400)
         self.resizable(True, True)
@@ -496,7 +517,7 @@ class TypingLauncher(ctk.CTkToplevel):
         self._build()
 
     def _build(self):
-        ctk.CTkLabel(self, text="⌨️  Luyện gõ",
+        ctk.CTkLabel(self, text="Luyện gõ",
                      font=ctk.CTkFont(size=16, weight="bold")).pack(pady=(24,4))
         ctk.CTkLabel(self, text="Nhìn ký tự → gõ câu trả lời đúng",
                      font=ctk.CTkFont(size=11),
@@ -563,7 +584,7 @@ class TypingLauncher(ctk.CTkToplevel):
         due_row = ctk.CTkFrame(f, fg_color="transparent")
         due_row.pack(fill="x", padx=16, pady=(2, 4))
         due_count = self._card_service.due_count()
-        due_cb = ctk.CTkCheckBox(due_row, text=f"🎯 Chỉ ôn thẻ đến hạn ({due_count})",
+        due_cb = ctk.CTkCheckBox(due_row, text=f"Chỉ ôn thẻ đến hạn ({due_count})",
                          variable=self._due_var,
                          font=ctk.CTkFont(size=12))
         due_cb.pack(anchor="w")
@@ -578,7 +599,7 @@ class TypingLauncher(ctk.CTkToplevel):
         mode_frame.pack(fill="x", padx=16, pady=(0,4))
         mode_frame.grid_columnconfigure((0,1,2), weight=1)
         mode_options = [("Nghĩa VN","meaning"), ("Romaji","romaji"), ("Kana","kana"),
-                        ("Hán Việt","hanviet"), ("Âm On-yomi","on"), ("Âm Kun-yomi","kun")]
+                        ("Hán Việt","hanviet"), ("Âm Kun-yomi","kun"), ("Âm On-yomi","on")]
         for i, (label, val) in enumerate(mode_options):
             r, c = divmod(i, 3)
             ctk.CTkRadioButton(mode_frame, text=label,
@@ -597,8 +618,7 @@ class TypingLauncher(ctk.CTkToplevel):
                 "Bật: mỗi âm on/kun của một kanji (vd 月 → げつ、がつ、つき) "
                 "là 1 câu hỏi riêng, chỉ chấp nhận đúng âm đó.\n"
                 "Tắt: gõ đúng 1 trong các âm đọc của thẻ là được tính đúng cả thẻ.")
-        self._split_row.pack(fill="x", padx=16, pady=(0,12))
-        self._update_split_visibility()
+        # Không còn tách riêng từng âm: mỗi kanji một câu hỏi, gõ âm nào cũng đúng
 
 
         self._prefs_vars = {'type': self._type_var, 'jlpt': self._jlpt_var, 'status': self._status_var, 'deck': self._deck_var, 'limit': self._limit_var, 'due': self._due_var, 'mode': self._mode_var, 'split': self._split_var}
@@ -612,10 +632,7 @@ class TypingLauncher(ctk.CTkToplevel):
         self._update_count()
 
     def _update_split_visibility(self):
-        if self._mode_var.get() == "kana":
-            self._split_row.pack(fill="x", padx=16, pady=(0,12))
-        else:
-            self._split_row.pack_forget()
+        # Ô "tách riêng từng âm" đã bỏ — chỉ cập nhật số thẻ sẽ luyện
         self._update_count()
 
     def _get_cards(self):
@@ -653,7 +670,7 @@ class TypingLauncher(ctk.CTkToplevel):
             mode  = self._mode_var.get()
             if mode == "kana":
                 n = len(expand_kana_items(cards, self._split_var.get()))
-                label = "câu hỏi" if self._split_var.get() else "thẻ"
+                label = "thẻ"
             elif mode in ("on", "kun"):
                 n = len(expand_reading_items(cards, mode))
                 label = "câu hỏi"

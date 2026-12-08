@@ -8,6 +8,8 @@ working unchanged for all existing callers.
 from datetime import datetime
 from ._common import get_connection, _db_op, _CARD_LIST_COLS
 from infrastructure.id_gen import uuid7
+from domain.pos import pos_sql
+from domain.senses import senses_sql
 from domain.srs import count_for_status, status_from_count
 
 
@@ -16,7 +18,8 @@ from domain.srs import count_for_status, status_from_count
 @_db_op
 def get_all_cards(type_filter=None, jlpt_filter=None, status_filter=None,
                   favorite_only=False, deck_id=None, search=None,
-                  include_deleted=False, due_only=False, limit=None, offset=0, pos_filter=None):
+                  include_deleted=False, due_only=False, limit=None, offset=0, pos_filter=None,
+                  vault_id=None, name_kind_filter=None):
     conn   = get_connection()
     cur    = conn.cursor()
     params = []
@@ -31,12 +34,22 @@ def get_all_cards(type_filter=None, jlpt_filter=None, status_filter=None,
     conds = []
     if not include_deleted:
         conds.append("(c.deleted_at IS NULL)")
+    if vault_id:                       # xem bên trong 1 kho
+        conds.append("c.vault_id = ?"); params.append(vault_id)
+    else:                              # mọi nơi khác: thẻ trong kho bị ẩn
+        conds.append("c.vault_id IS NULL")
     if type_filter:
         conds.append("c.type = ?");        params.append(type_filter)
     if jlpt_filter:
         conds.append("c.jlpt_level = ?");  params.append(jlpt_filter)
-    if pos_filter:
-        conds.append("c.pos = ?");         params.append(pos_filter)
+    if pos_filter:       # khớp nghĩa chính HOẶC bất kỳ nghĩa phụ (senses)
+        c1, p1 = pos_sql(pos_filter); c2, p2 = senses_sql(pos_filter)
+        conds.append(f"({c1} OR {c2})"); params.extend(p1 + p2)
+    if name_kind_filter:  # '*' = mọi tên riêng; còn lại = 1 nhóm (surname/given/place/org)
+        if name_kind_filter == "*":
+            conds.append("c.name_kind IS NOT NULL")
+        else:
+            conds.append("c.name_kind = ?"); params.append(name_kind_filter)
     if status_filter:
         conds.append("c.status = ?");      params.append(status_filter)
     if favorite_only:
@@ -53,13 +66,13 @@ def get_all_cards(type_filter=None, jlpt_filter=None, status_filter=None,
                 "OR c.meaning_vi LIKE ? OR c.meaning_en LIKE ? "
                 "OR c.romaji LIKE ? OR c.reading_kana LIKE ? "
                 "OR c.reading_kun LIKE ? OR c.reading_on LIKE ? "
-                "OR c.reading_hanviet LIKE ?)"
+                "OR c.reading_hanviet LIKE ? OR c.senses LIKE ?)"
             )
-            params.extend([tok, s, s, s, s, s, s, s, s])
+            params.extend([tok, s, s, s, s, s, s, s, s, s])
 
     if conds:
         query += " WHERE " + " AND ".join(conds)
-    query += " ORDER BY c.created_at DESC"
+    query += " ORDER BY c.created_at ASC, c.id ASC"
 
     if limit is not None:
         query += " LIMIT ? OFFSET ?"
@@ -71,7 +84,8 @@ def get_all_cards(type_filter=None, jlpt_filter=None, status_filter=None,
 
 @_db_op
 def count_cards(type_filter=None, jlpt_filter=None, status_filter=None,
-                favorite_only=False, deck_id=None, search=None, due_only=False, pos_filter=None):
+                favorite_only=False, deck_id=None, search=None, due_only=False, pos_filter=None,
+                vault_id=None, name_kind_filter=None):
     """Return total count matching filters (for pagination)."""
     conn   = get_connection()
     cur    = conn.cursor()
@@ -83,12 +97,22 @@ def count_cards(type_filter=None, jlpt_filter=None, status_filter=None,
         params.append(deck_id)
 
     conds = ["(c.deleted_at IS NULL)"]
+    if vault_id:
+        conds.append("c.vault_id = ?");   params.append(vault_id)
+    else:
+        conds.append("c.vault_id IS NULL")
     if type_filter:
         conds.append("c.type = ?");       params.append(type_filter)
     if jlpt_filter:
         conds.append("c.jlpt_level = ?"); params.append(jlpt_filter)
-    if pos_filter:
-        conds.append("c.pos = ?");        params.append(pos_filter)
+    if pos_filter:       # khớp nghĩa chính HOẶC bất kỳ nghĩa phụ (senses)
+        c1, p1 = pos_sql(pos_filter); c2, p2 = senses_sql(pos_filter)
+        conds.append(f"({c1} OR {c2})"); params.extend(p1 + p2)
+    if name_kind_filter:  # '*' = mọi tên riêng; còn lại = 1 nhóm (surname/given/place/org)
+        if name_kind_filter == "*":
+            conds.append("c.name_kind IS NOT NULL")
+        else:
+            conds.append("c.name_kind = ?"); params.append(name_kind_filter)
     if status_filter:
         conds.append("c.status = ?");     params.append(status_filter)
     if favorite_only:
@@ -104,9 +128,9 @@ def count_cards(type_filter=None, jlpt_filter=None, status_filter=None,
                 "OR c.meaning_vi LIKE ? OR c.meaning_en LIKE ? "
                 "OR c.romaji LIKE ? OR c.reading_kana LIKE ? "
                 "OR c.reading_kun LIKE ? OR c.reading_on LIKE ? "
-                "OR c.reading_hanviet LIKE ?)"
+                "OR c.reading_hanviet LIKE ? OR c.senses LIKE ?)"
             )
-            params.extend([tok, s, s, s, s, s, s, s, s])
+            params.extend([tok, s, s, s, s, s, s, s, s, s])
 
     if conds:
         query += " WHERE " + " AND ".join(conds)
@@ -120,7 +144,7 @@ def get_due_count():
     """Number of non-deleted cards due for SRS review today (or never studied)."""
     conn = get_connection()
     row = conn.execute(
-        "SELECT COUNT(*) FROM cards WHERE deleted_at IS NULL "
+        "SELECT COUNT(*) FROM cards WHERE deleted_at IS NULL AND vault_id IS NULL "
         "AND (srs_due_date IS NULL OR srs_due_date <= date('now','localtime'))"
     ).fetchone()
     return row[0]
@@ -144,13 +168,13 @@ def add_card(data: dict):
     cur.execute("""
         INSERT INTO cards (id,type,character,reading_on,reading_kun,reading_kana,reading_hanviet,
             romaji,meaning_vi,meaning_en,example_jp,example_vi,
-            stroke_count,jlpt_level,status,study_count,is_favorite,source,notes,pos,
+            stroke_count,jlpt_level,status,study_count,is_favorite,source,notes,pos,name_kind,senses,extra,
             audio_path,image_path,created_at,updated_at)
         VALUES (:id,:type,:character,:reading_on,:reading_kun,:reading_kana,:reading_hanviet,
             :romaji,:meaning_vi,:meaning_en,:example_jp,:example_vi,
-            :stroke_count,:jlpt_level,:status,:study_count,:is_favorite,:source,:notes,:pos,
+            :stroke_count,:jlpt_level,:status,:study_count,:is_favorite,:source,:notes,:pos,:name_kind,:senses,:extra,
             :audio_path,:image_path,:created_at,:updated_at)
-    """, {"reading_hanviet": None, "pos": None, **data, "id": new_id, "created_at": now, "updated_at": now,
+    """, {"reading_hanviet": None, "pos": None, "name_kind": None, "senses": None, "extra": None, **data, "id": new_id, "created_at": now, "updated_at": now,
           "study_count": count, "status": status_from_count(count)})
     conn.commit()
     return new_id
@@ -169,9 +193,9 @@ def update_card(card_id, data: dict):
             example_jp=:example_jp, example_vi=:example_vi,
             stroke_count=:stroke_count, jlpt_level=:jlpt_level,
             is_favorite=:is_favorite, source=:source,
-            notes=:notes, pos=:pos, updated_at=:updated_at
+            notes=:notes, pos=:pos, name_kind=:name_kind, senses=:senses, extra=:extra, updated_at=:updated_at
         WHERE id=:id
-    """, {"reading_hanviet": None, "pos": None, **data, "id": card_id, "updated_at": now})
+    """, {"reading_hanviet": None, "pos": None, "name_kind": None, "senses": None, "extra": None, **data, "id": card_id, "updated_at": now})
     conn.commit()
 
 
@@ -227,11 +251,12 @@ def toggle_favorite(card_id):
 @_db_op
 def find_duplicates(character: str, card_type: str, exclude_id: int = None):
     conn   = get_connection()
-    q      = ("SELECT id,character,type,meaning_vi,jlpt_level FROM cards "
-               "WHERE character=? AND type=? AND deleted_at IS NULL")
+    q      = ("SELECT c.id,c.character,c.type,c.meaning_vi,c.jlpt_level,c.vault_id, "
+               "(SELECT name FROM vaults v WHERE v.id=c.vault_id) AS vault_name FROM cards c "
+               "WHERE c.character=? AND c.type=? AND c.deleted_at IS NULL")
     params = [character.strip(), card_type]
     if exclude_id:
-        q += " AND id != ?"
+        q += " AND c.id != ?"
         params.append(exclude_id)
     rows = [dict(r) for r in conn.execute(q, params).fetchall()]
     return rows

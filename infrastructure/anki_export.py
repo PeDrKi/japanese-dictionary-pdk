@@ -88,7 +88,7 @@ def _card_to_note(c: dict, model, genanki):
     # Build reading string
     t = c.get("type", "")
     if t == "kanji":
-        parts = [x for x in (c.get("reading_on"), c.get("reading_kun")) if x]
+        parts = [x for x in (c.get("reading_kun"), c.get("reading_on")) if x]
         reading = "  /  ".join(parts)
     else:
         reading = c.get("reading_kana") or ""

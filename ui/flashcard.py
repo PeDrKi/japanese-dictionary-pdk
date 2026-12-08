@@ -27,7 +27,7 @@ class FlashcardView(ctk.CTkToplevel):
 
     def __init__(self, master, cards: list, study_service):
         super().__init__(master)
-        self.title("🃏  Ôn luyện Flashcard")
+        self.title("Ôn luyện Flashcard")
         self.geometry("560x480")
         self.resizable(False, False)
         self.lift(); self.focus_force()
@@ -63,7 +63,14 @@ class FlashcardView(ctk.CTkToplevel):
                       corner_radius=6,
                       fg_color=("gray75","gray35"), text_color=("gray10","gray90"),
                       command=self._end_session
-                      ).grid(row=0, column=1, padx=14, pady=6)
+                      ).grid(row=0, column=2, padx=(4,14), pady=6)
+        from ui import vault_ui
+        if vault_ui.enabled():
+            _vb = ctk.CTkButton(prog_row, text="Cất", width=70, height=28, corner_radius=6,
+                                fg_color=("gray75","gray35"), text_color=("gray10","gray90"),
+                                command=self._stash)
+            _vb.grid(row=0, column=1, padx=4, pady=6)
+            Tooltip(_vb, "Cất thẻ này vào kho (ẩn khỏi mọi nơi, giữ tiến độ) — luôn hỏi chọn kho")
 
         # Progress bar
         self._prog_bg = ctk.CTkFrame(self, fg_color=("gray80","gray30"),
@@ -99,6 +106,12 @@ class FlashcardView(ctk.CTkToplevel):
             font=ctk.CTkFont(family="Noto Sans JP", size=20),
             text_color=("#3ECFCF","#3ECFCF"))
         self._reading_lbl.pack(pady=(0,4))
+
+        self._hanviet_lbl = ctk.CTkLabel(
+            self._back_frame, text="",
+            font=ctk.CTkFont(size=17, weight="bold"),
+            text_color=("#7fa6e8","#7fa6e8"))
+        self._hanviet_lbl.pack(pady=(0,2))
 
         self._meaning_lbl = ctk.CTkLabel(
             self._back_frame, text="",
@@ -146,7 +159,7 @@ class FlashcardView(ctk.CTkToplevel):
 
         # Reveal button
         self._reveal_btn = ctk.CTkButton(
-            self, text="👁  Lật thẻ  (Space)",
+            self, text="Lật thẻ  (Space)",
             font=ctk.CTkFont(size=14),
             height=48, corner_radius=10,
             command=self._reveal)
@@ -176,6 +189,15 @@ class FlashcardView(ctk.CTkToplevel):
         self._show_front()
         self._update_progress()
 
+    def _stash(self):
+        from ui import vault_ui
+        if not self._current:
+            return
+        if vault_ui.stash_in_session(self, self._current["id"], self._queue, self._cards):
+            self._total = max(0, self._total - 1)
+            self._current = None
+            self._next_card()
+
     def _show_front(self):
         c = self._current
         self._char_lbl.configure(text=c["character"])
@@ -197,7 +219,7 @@ class FlashcardView(ctk.CTkToplevel):
 
         # Build reading string
         if c["type"] == "kanji":
-            parts = [x for x in [c.get("reading_on"), c.get("reading_kun")] if x]
+            parts = [x for x in [c.get("reading_kun"), c.get("reading_on")] if x]
             reading = "  /  ".join(parts)
         elif c.get("reading_kana"):
             reading = c["reading_kana"]
@@ -205,6 +227,8 @@ class FlashcardView(ctk.CTkToplevel):
             reading = c.get("romaji","")
 
         self._reading_lbl.configure(text=reading)
+        hv = (c.get("reading_hanviet") or "").strip()
+        self._hanviet_lbl.configure(text=f"Hán Việt: {hv.upper()}" if hv else "")
         self._meaning_lbl.configure(text=c.get("meaning_vi",""))
 
         ex = ""
@@ -270,8 +294,8 @@ class FlashcardView(ctk.CTkToplevel):
         rows = [
             ("✅  Đã nhớ",    str(correct),            "#4ECB85"),
             ("❌  Không nhớ", str(incorrect),           "#E85D5D"),
-            ("📊  Độ chính xác", f"{acc}%",             "#4A90D9"),
-            ("📚  Tổng thẻ",  str(self._total),         "gray"),
+            ("Độ chính xác", f"{acc}%",             "#4A90D9"),
+            ("Tổng thẻ",  str(self._total),         "gray"),
         ]
         for label, val, color in rows:
             row = ctk.CTkFrame(stats, fg_color="transparent")
@@ -287,7 +311,7 @@ class FlashcardView(ctk.CTkToplevel):
         ctk.CTkButton(btn_row, text="✕  Đóng",
                       fg_color=("gray75","gray35"), text_color=("gray10","gray90"),
                       command=self.destroy, height=42).pack(side="left", fill="x", expand=True, padx=(0,8))
-        ctk.CTkButton(btn_row, text="🔄  Ôn lại",
+        ctk.CTkButton(btn_row, text="Ôn lại",
                       command=self._restart, height=42).pack(side="right", fill="x", expand=True, padx=(8,0))
 
     def _restart(self):
@@ -308,7 +332,7 @@ class FlashcardLauncher(ctk.CTkToplevel):
         self._deck_service  = deck_service
         self._study_service = study_service
         self._default_due_only = default_due_only
-        self.title("🃏  Bắt đầu ôn luyện")
+        self.title("Bắt đầu ôn luyện")
         self.geometry("400x480")
         self.minsize(400, 380)
         self.resizable(True, True)
@@ -317,7 +341,7 @@ class FlashcardLauncher(ctk.CTkToplevel):
         self.bind(KB_ESCAPE, lambda _: self.destroy())
 
     def _build(self):
-        ctk.CTkLabel(self, text="🃏  Chọn bộ thẻ để ôn",
+        ctk.CTkLabel(self, text="Chọn bộ thẻ để ôn",
                      font=ctk.CTkFont(size=16, weight="bold")).pack(pady=(24,4))
         ctk.CTkLabel(self, text="Chỉ lấy thẻ khớp với bộ lọc bên dưới",
                      font=ctk.CTkFont(size=11),
@@ -381,7 +405,7 @@ class FlashcardLauncher(ctk.CTkToplevel):
         due_row = ctk.CTkFrame(f, fg_color="transparent")
         due_row.pack(fill="x", padx=16, pady=(2, 8))
         due_count = self._card_service.due_count()
-        due_cb = ctk.CTkCheckBox(due_row, text=f"🎯 Chỉ ôn thẻ đến hạn ({due_count})",
+        due_cb = ctk.CTkCheckBox(due_row, text=f"Chỉ ôn thẻ đến hạn ({due_count})",
                          variable=self._due_var,
                          font=ctk.CTkFont(size=12))
         due_cb.pack(anchor="w")

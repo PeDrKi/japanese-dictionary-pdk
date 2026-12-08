@@ -37,8 +37,8 @@ def find_bins():
             if os.path.exists(os.path.join(c, "initdb")):
                 pg = c
                 break
-    pgrst = os.environ.get("JPDIC_POSTGREST") or shutil.which("postgrest") or "/home/claude/tools/pgrst/postgrest"
-    if pg and os.path.exists(os.path.join(pg, "initdb")) and os.path.exists(pgrst):
+    pgrst = os.environ.get("JPDIC_POSTGREST") or shutil.which("postgrest")
+    if pg and pgrst and os.path.exists(os.path.join(pg, "initdb")) and os.path.exists(pgrst):
         return pg, pgrst
     return None
 
@@ -112,7 +112,7 @@ server-port = {self.api_port}
         self._run([f"{self.pg_bin}/psql", "-h", self.dir, "-p", str(self.pg_port), "-U", "postgres", "-v", "ON_ERROR_STOP=1", "-q", "-f", path])
 
     def reset(self):
-        self.psql("truncate cards, decks, deck_categories, deck_cards, radicals, radical_cards, user_decompositions, study_sessions, grammar_points, translations, conj_forms, conj_verbs, conj_cells cascade")
+        self.psql("truncate vaults, cards, decks, deck_categories, deck_cards, radicals, radical_cards, user_decompositions, study_sessions, grammar_points, translations, conj_forms, conj_verbs, conj_cells cascade")
 
     def stop(self):
         for p in self.procs:

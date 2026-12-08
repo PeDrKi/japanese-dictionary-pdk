@@ -34,7 +34,7 @@ class VerbDialog(ctk.CTkToplevel):
         super().__init__(master)
         self._svc, self._on_done, self._vid = service, on_done, vid
         v = next((x for x in service.verbs() if x["id"] == vid), None) if vid else None
-        self.title("✏️  Sửa động từ" if vid else "➕  Thêm động từ")
+        self.title("Sửa động từ" if vid else "Thêm động từ")
         self.geometry("460x440"); self.resizable(False, False)
         self.grab_set(); self.lift(); self.focus_force()
         self.bind(KB_ESCAPE, lambda _: self.destroy()); self.bind(KB_SAVE, lambda _: self._save())
@@ -60,8 +60,8 @@ class VerbDialog(ctk.CTkToplevel):
         bar = ctk.CTkFrame(self, fg_color="transparent"); bar.pack(side="bottom", fill="x", padx=20, pady=14)
         ctk.CTkButton(bar, text="✕  Hủy", width=90, fg_color=("gray75", "gray35"), text_color=("gray10", "gray90"), command=self.destroy).pack(side="left")
         if vid:
-            ctk.CTkButton(bar, text="🗑  Xóa", width=80, fg_color="#c0392b", hover_color="#922b21", command=self._delete).pack(side="left", padx=8)
-        ctk.CTkButton(bar, text="💾  Lưu", height=36, command=self._save).pack(side="right")
+            ctk.CTkButton(bar, text="Xóa", width=80, fg_color="#c0392b", hover_color="#922b21", command=self._delete).pack(side="left", padx=8)
+        ctk.CTkButton(bar, text="Lưu", height=36, command=self._save).pack(side="right")
         self.masu_e.focus_set()
 
     def _guess(self):
@@ -97,7 +97,7 @@ class FormDialog(ctk.CTkToplevel):
         super().__init__(master)
         self._svc, self._on_done, self._fid = service, on_done, fid
         f = next((x for x in service.forms() if x["id"] == fid), None) if fid else None
-        self.title("✏️  Sửa cột" if fid else "➕  Thêm cột")
+        self.title("Sửa cột" if fid else "Thêm cột")
         self.geometry("460x360"); self.resizable(False, False)
         self.grab_set(); self.lift(); self.focus_force()
         self.bind(KB_ESCAPE, lambda _: self.destroy()); self.bind(KB_SAVE, lambda _: self._save())
@@ -117,8 +117,8 @@ class FormDialog(ctk.CTkToplevel):
         bar = ctk.CTkFrame(self, fg_color="transparent"); bar.pack(side="bottom", fill="x", padx=20, pady=14)
         ctk.CTkButton(bar, text="✕  Hủy", width=90, fg_color=("gray75", "gray35"), text_color=("gray10", "gray90"), command=self.destroy).pack(side="left")
         if fid:
-            ctk.CTkButton(bar, text="🗑  Xóa", width=80, fg_color="#c0392b", hover_color="#922b21", command=self._delete).pack(side="left", padx=8)
-        ctk.CTkButton(bar, text="💾  Lưu", height=36, command=self._save).pack(side="right")
+            ctk.CTkButton(bar, text="Xóa", width=80, fg_color="#c0392b", hover_color="#922b21", command=self._delete).pack(side="left", padx=8)
+        ctk.CTkButton(bar, text="Lưu", height=36, command=self._save).pack(side="right")
         self.name_e.focus_set()
 
     def _kind(self):
@@ -237,7 +237,7 @@ class ConjView(ctk.CTkFrame):
         _e.pack(side="left", padx=8)
         _e.bind("<KeyRelease>", lambda _x: self._debounce())
         self.search_var = _EntryText(_e)
-        ctk.CTkButton(top, text="➕  Động từ", width=100, command=lambda: VerbDialog(self.winfo_toplevel(), self._svc, self.refresh, default_grp=int(self._grp or 0))).pack(side="right", padx=14, pady=9)
+        ctk.CTkButton(top, text="Động từ", width=100, command=lambda: VerbDialog(self.winfo_toplevel(), self._svc, self.refresh, default_grp=int(self._grp or 0))).pack(side="right", padx=14, pady=9)
         self.count_lbl = ctk.CTkLabel(top, text="", text_color=("gray40", "gray60")); self.count_lbl.pack(side="right", padx=8)
 
         bar = ctk.CTkFrame(self, fg_color="transparent"); bar.grid(row=1, column=0, sticky="ew", padx=10, pady=6)
@@ -245,6 +245,10 @@ class ConjView(ctk.CTkFrame):
         self.grp_seg.set("Tất cả"); self.grp_seg.pack(side="left")
         for txt, fn in (("Cột…", self._columns), ("Lấy từ thẻ", self._import), ("Tự điền ô trống", self._fill_all)):
             ctk.CTkButton(bar, text=txt, width=110, height=28, fg_color=("gray75", "gray35"), text_color=("gray10", "gray90"), command=fn).pack(side="left", padx=(8, 0))
+
+        self._auto_var = ctk.BooleanVar(value=self._svc.auto_conj_enabled())
+        ctk.CTkCheckBox(bar, text="Tự thêm thẻ động từ mới khi lưu (+ điền các thể)", variable=self._auto_var, checkbox_width=18, checkbox_height=18,
+                        command=lambda: self._svc.set_auto_conj(self._auto_var.get())).pack(side="left", padx=(14, 0))
 
         wrap = ctk.CTkFrame(self, corner_radius=0, fg_color="transparent"); wrap.grid(row=2, column=0, sticky="nsew")
         wrap.grid_rowconfigure(0, weight=1); wrap.grid_columnconfigure(0, weight=1)

@@ -1,5 +1,5 @@
 """
-review_today.py — "🎯 Ôn tập hôm nay" entry point.
+review_today.py — "Ôn tập hôm nay" entry point.
 
 A small mode-picker dialog: shows how many cards are due for SRS review
 today, then launches whichever mode (Quiz / Flashcard / Typing) the user
@@ -20,7 +20,7 @@ class ReviewTodayDialog(ctk.CTkToplevel):
         self._card_service  = card_service
         self._deck_service  = deck_service
         self._study_service = study_service
-        self.title("🎯  Ôn tập hôm nay")
+        self.title("Ôn tập hôm nay")
         self.geometry("360x340")
         self.resizable(False, False)
         self.grab_set(); self.lift(); self.focus_force()
@@ -50,11 +50,11 @@ class ReviewTodayDialog(ctk.CTkToplevel):
                          text_color=("gray50", "gray55")).pack(pady=(0, 16))
 
         btn_kwargs = dict(height=44, font=ctk.CTkFont(size=14))
-        ctk.CTkButton(self, text="🃏  Flashcard", command=self._launch_flashcard,
+        ctk.CTkButton(self, text="Flashcard", command=self._launch_flashcard,
                       **btn_kwargs).pack(fill="x", padx=32, pady=6)
-        ctk.CTkButton(self, text="📝  Quiz trắc nghiệm", command=self._launch_quiz,
+        ctk.CTkButton(self, text="Quiz trắc nghiệm", command=self._launch_quiz,
                       **btn_kwargs).pack(fill="x", padx=32, pady=6)
-        ctk.CTkButton(self, text="⌨️  Luyện gõ", command=self._launch_typing,
+        ctk.CTkButton(self, text="Luyện gõ", command=self._launch_typing,
                       **btn_kwargs).pack(fill="x", padx=32, pady=6)
 
         ctk.CTkButton(self, text="✕ Đóng",

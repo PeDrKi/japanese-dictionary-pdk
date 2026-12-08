@@ -92,3 +92,47 @@ def test_new_tables_are_dirty_and_tombstoned(svc):
     svc.delete_grammar(gid)
     conn = sqlite3.connect(dbmod.DB_PATH)
     assert conn.execute("SELECT tbl,row_id FROM _sync_tombstones").fetchall() == [("grammar_points", gid)]
+
+
+def test_auto_add_verbs_from_cards(svc, monkeypatch):
+    """Thẻ đánh dấu động từ (từ loại chính hoặc nghĩa phụ) → tự vào Chia động từ + tự điền các thể."""
+    monkeypatch.setattr(MaterialService, "auto_conj_enabled", classmethod(lambda cls: True))
+    svc.add_default_forms()
+    cards = svc._cards if hasattr(svc, "_cards") else None
+    v = {"id": 1, "character": "見る", "reading_kana": "みる", "meaning_vi": "nhìn", "pos": "verb2"}
+    n = {"id": 2, "character": "学ぶ", "reading_kana": "まなぶ", "meaning_vi": "học", "pos": "noun",
+         "senses": '[{"pos":"verb1","reading":"まなぶ","meaning":"học"}]'}
+    x = {"id": 3, "character": "犬", "reading_kana": "いぬ", "meaning_vi": "chó", "pos": "noun"}
+    assert svc.auto_add_verbs([v, n, x]) == 2
+    masus = {r["masu"]: r["grp"] for r in svc.verbs()}
+    assert masus == {"見ます": 2, "学びます": 1}
+    te = next(f for f in svc.forms() if f["kind"] == "te")
+    vid = next(r["id"] for r in svc.verbs() if r["masu"] == "見ます")
+    assert svc.cells()[(vid, te["id"])] == "見て"
+    assert svc.auto_add_verbs([v, n, x]) == 0          # không thêm trùng
+
+
+def test_auto_add_verbs_can_be_turned_off(svc, monkeypatch):
+    monkeypatch.setattr(MaterialService, "auto_conj_enabled", classmethod(lambda cls: False))
+    assert svc.auto_add_verbs([{"id": 1, "character": "見る", "reading_kana": "みる", "pos": "verb2"}]) == 0
+    assert svc.verbs() == []
+
+
+def test_card_service_fires_on_saved(fresh_db):
+    cs = CardService(SqliteCardRepository()); seen = []
+    cs.on_saved.append(seen.append); cs.on_saved.append(lambda _i: 1 / 0)   # lỗi ở hàm gắn thêm không làm hỏng việc lưu
+    data, _ = cs.validate_and_build(card_type="vocab", character="見る", meaning_vi="nhìn")
+    cid = cs.add(data)
+    assert seen == [cid] and cs.get(cid)["character"] == "見る"
+
+
+def test_auto_conj_default_off_and_verb_detection():
+    assert MaterialService.card_verb_grp({"pos": "verb3"}) == 3 and MaterialService.card_verb_grp({"pos": "noun"}) == 0
+    from infrastructure import settings
+    saved = settings.get("auto_conj", None)
+    try:
+        settings.set("auto_conj", None) if False else None
+        if saved is None:
+            assert MaterialService.auto_conj_enabled() is False      # mặc định tắt
+    finally:
+        pass

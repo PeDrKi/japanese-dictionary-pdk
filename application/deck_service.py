@@ -21,7 +21,7 @@ class DeckService:
         return self._decks.get_all()
 
     def add(self, name: str, description: str = "", color: str = "#4A90D9",
-            icon: str = "📁", category_id=None) -> int:
+            icon: str = "", category_id=None) -> int:
         return self._decks.add(name, description, color, icon, category_id)
 
     def update(self, deck_id: int, name: str, description: str,
@@ -45,7 +45,7 @@ class DeckService:
     def list_categories(self) -> list[dict]:
         return self._decks.get_all_categories()
 
-    def add_category(self, name: str, icon: str = "🗂️") -> int:
+    def add_category(self, name: str, icon: str = "") -> int:
         return self._decks.add_category(name, icon)
 
     def update_category(self, category_id: int, name: str, icon: str) -> None:

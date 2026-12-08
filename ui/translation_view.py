@@ -11,7 +11,7 @@ from tkinter import messagebox
 import customtkinter as ctk
 
 from constants import KB_ESCAPE, KB_SAVE, JLPT_LEVELS
-from domain.notes import find_spans, parse_glossary, sentence_of, split_paras, example_line
+from domain.notes import find_spans, parse_glossary, sentence_of, split_paras, example_line, pair_info, SENT_TODO
 from ui.card_form import CardForm
 
 logger = logging.getLogger(__name__)
@@ -37,68 +37,9 @@ def _clip(s, n):
 def _colors():
     dark = ctk.get_appearance_mode() == "Dark"
     return dict(bg="#1e2130" if dark else "#ffffff", fg="#e8eaf0" if dark else "#1a1a2e",
-                mute="#8a90a6" if dark else "#6b7186", cover="#3a4058" if dark else "#d5d9e6")
-
-
-class TranslationDialog(ctk.CTkToplevel):
-    def __init__(self, master, service, on_saved, tid=None):
-        super().__init__(master)
-        self._svc, self._on_saved, self._tid = service, on_saved, tid
-        t = (service.get_translation(tid) if tid else None) or {}
-        self.title("✏️  Sửa bản dịch" if tid else "➕  Thêm bản dịch")
-        self.geometry("720x760"); self.minsize(600, 560)
-        self.grab_set(); self.lift(); self.focus_force()
-        self.bind(KB_ESCAPE, lambda _: self.destroy()); self.bind(KB_SAVE, lambda _: self._save())
-        body = ctk.CTkScrollableFrame(self); body.pack(fill="both", expand=True)
-        p = dict(padx=20, pady=(10, 2), anchor="w")
-        row = ctk.CTkFrame(body, fg_color="transparent"); row.pack(fill="x", padx=20, pady=(12, 0))
-        self.title_e = ctk.CTkEntry(row, placeholder_text="Tiêu đề (không bắt buộc)", font=ctk.CTkFont(family=JP_FONT, size=14))
-        self.title_e.pack(side="left", fill="x", expand=True); self.title_e.insert(0, t.get("title") or "")
-        self.jlpt_var = ctk.StringVar(value=t.get("jlpt_level") or "—")
-        ctk.CTkOptionMenu(row, values=["—"] + list(JLPT_LEVELS), variable=self.jlpt_var, width=80).pack(side="left", padx=(8, 0))
-        ctk.CTkLabel(body, text="Tiếng Nhật *  (mỗi dòng là một đoạn)", font=ctk.CTkFont(weight="bold")).pack(**p)
-        self.jp_t = ctk.CTkTextbox(body, height=190, wrap="word", font=ctk.CTkFont(family=JP_FONT, size=15)); self.jp_t.pack(fill="x", padx=20)
-        self.jp_t.insert("1.0", t.get("jp") or "")
-        ctk.CTkLabel(body, text="Tiếng Việt  (mỗi dòng ứng với một đoạn tiếng Nhật)", font=ctk.CTkFont(weight="bold")).pack(**p)
-        self.vi_t = ctk.CTkTextbox(body, height=170, wrap="word"); self.vi_t.pack(fill="x", padx=20)
-        self.vi_t.insert("1.0", t.get("vi") or "")
-        self.info = ctk.CTkLabel(body, text="", text_color=("gray40", "gray60"), anchor="w"); self.info.pack(fill="x", padx=20)
-        ctk.CTkLabel(body, text="Từ vựng  (mỗi dòng:  từ = nghĩa)", font=ctk.CTkFont(weight="bold")).pack(**p)
-        self.gl_t = ctk.CTkTextbox(body, height=120, wrap="word", font=ctk.CTkFont(family=JP_FONT, size=13)); self.gl_t.pack(fill="x", padx=20)
-        self.gl_t.insert("1.0", t.get("glossary") or "")
-        ctk.CTkLabel(body, text="Ghi chú", font=ctk.CTkFont(weight="bold")).pack(**p)
-        self.note_t = ctk.CTkTextbox(body, height=70, wrap="word"); self.note_t.pack(fill="x", padx=20, pady=(0, 10))
-        self.note_t.insert("1.0", t.get("note") or "")
-        for w in (self.jp_t, self.vi_t):
-            w.bind("<KeyRelease>", lambda _: self._count())
-        self._count()
-        bar = ctk.CTkFrame(self, fg_color="transparent"); bar.pack(fill="x", padx=20, pady=10)
-        ctk.CTkButton(bar, text="✕  Hủy", width=90, fg_color=("gray75", "gray35"), text_color=("gray10", "gray90"), command=self.destroy).pack(side="left")
-        if tid:
-            ctk.CTkButton(bar, text="🗑  Xóa", width=80, fg_color="#c0392b", hover_color="#922b21", command=self._delete).pack(side="left", padx=8)
-        ctk.CTkButton(bar, text="💾  Lưu", height=36, command=self._save).pack(side="right")
-        self.jp_t.focus_set()
-
-    def _count(self):
-        jp, vi = split_paras(self.jp_t.get("1.0", "end-1c")), split_paras(self.vi_t.get("1.0", "end-1c"))
-        n = len("".join(jp))
-        m = f"{n} chữ · {len(jp)} đoạn tiếng Nhật"
-        if vi:
-            m += f" · {len(vi)} đoạn tiếng Việt — " + ("khớp, sẽ đối chiếu từng đoạn" if len(vi) == len(jp) else "chưa khớp số đoạn")
-        self.info.configure(text=m)
-
-    def _save(self):
-        j = self.jlpt_var.get()
-        data = {"title": self.title_e.get(), "jp": self.jp_t.get("1.0", "end-1c"), "vi": self.vi_t.get("1.0", "end-1c"),
-                "glossary": self.gl_t.get("1.0", "end-1c"), "note": self.note_t.get("1.0", "end-1c"), "jlpt_level": "" if j == "—" else j}
-        tid, err = self._svc.save_translation(self._tid, data)
-        if err:
-            return messagebox.showwarning("Chưa lưu", err, parent=self)
-        self._on_saved(tid); self.destroy()
-
-    def _delete(self):
-        if messagebox.askyesno("Xóa", "Xóa bản dịch này? Không thể hoàn tác.", parent=self):
-            self._svc.delete_translation(self._tid); self._on_saved(None); self.destroy()
+                mute="#8a90a6" if dark else "#6b7186", cover="#3a4058" if dark else "#d5d9e6",
+                accent="#e2a93b" if dark else "#b9770e", info="#7fa6e8" if dark else "#3b6bc4",
+                tint="#25314d" if dark else "#e8f0fc")
 
 
 class GlossDialog(ctk.CTkToplevel):
@@ -121,8 +62,8 @@ class GlossDialog(ctk.CTkToplevel):
         bar = ctk.CTkFrame(self, fg_color="transparent"); bar.pack(side="bottom", fill="x", padx=20, pady=14)
         ctk.CTkButton(bar, text="Hủy", width=80, fg_color=("gray75", "gray35"), text_color=("gray10", "gray90"), command=self.destroy).pack(side="left")
         if index is not None:
-            ctk.CTkButton(bar, text="🗑 Xóa", width=70, fg_color="#c0392b", hover_color="#922b21", command=self._delete).pack(side="left", padx=8)
-        ctk.CTkButton(bar, text="💾  Lưu", command=self._save).pack(side="right")
+            ctk.CTkButton(bar, text="Xóa", width=70, fg_color="#c0392b", hover_color="#922b21", command=self._delete).pack(side="left", padx=8)
+        ctk.CTkButton(bar, text="Lưu", command=self._save).pack(side="right")
         (self.mean_e if g["term"] else self.term_e).focus_set()
 
     def _save(self):
@@ -220,7 +161,7 @@ class BulkCardsDialog(ctk.CTkToplevel):
         self._dvars = {}
         for d in decks:
             v = ctk.BooleanVar(value=d["id"] in recent[:1]); self._dvars[d["id"]] = v
-            ctk.CTkCheckBox(dbox, variable=v, text=f"{d.get('icon') or '📁'}  {d['name']}").pack(anchor="w", pady=2, padx=6)
+            ctk.CTkCheckBox(dbox, variable=v, text=f"{(d.get('icon') + '  ') if d.get('icon') else ''}{d['name']}").pack(anchor="w", pady=2, padx=6)
         if not decks:
             ctk.CTkLabel(dbox, text="Chưa có bộ thẻ — thẻ sẽ vào Thư viện.", text_color=("gray40", "gray60")).pack(pady=8)
         bar = ctk.CTkFrame(self, fg_color="transparent"); bar.pack(fill="x", padx=16, pady=10)
@@ -254,11 +195,14 @@ class TranslationsView(ctk.CTkFrame):
         self._body.grid(row=1, column=0, sticky="nsew")
         self._body.grid_rowconfigure(0, weight=1); self._body.grid_columnconfigure(0, weight=1)
         self._q = ""; self._timer = None
+        self._editing = False       # đang ở màn thêm/sửa (chia đôi màn)
         self.refresh()
 
     # ── điều hướng ──
     def refresh(self, force=None):
         self._timer = None
+        if self._editing:           # không phá màn đang soạn khi đồng bộ làm mới
+            return
         if self._open and self._svc.get_translation(self._open):
             self._show_reader()
         else:
@@ -266,6 +210,7 @@ class TranslationsView(ctk.CTkFrame):
             self._show_list()
 
     def _clear(self):
+        self._editing = False
         for f in (self._top, self._body):
             for w in f.winfo_children():
                 w.destroy()
@@ -282,7 +227,7 @@ class TranslationsView(ctk.CTkFrame):
         self.search_var = _EntryText(e)
         m = ctk.CTkOptionMenu(self._top, values=["Mọi cấp"] + list(JLPT_LEVELS), width=100, command=self._on_jlpt)
         m.set(self._jlpt or "Mọi cấp"); m.pack(side="left", padx=4)
-        ctk.CTkButton(self._top, text="➕  Thêm", width=90, command=lambda: TranslationDialog(self.winfo_toplevel(), self._svc, self._after_save)).pack(side="right", padx=14, pady=9)
+        ctk.CTkButton(self._top, text="Thêm", width=90, command=lambda: self._show_editor(None)).pack(side="right", padx=14, pady=9)
         lst = ctk.CTkScrollableFrame(self._body, corner_radius=0); lst.grid(row=0, column=0, sticky="nsew")
         self._lst = lst
         self._draw_list()
@@ -325,6 +270,130 @@ class TranslationsView(ctk.CTkFrame):
             self._open = tid
         self.refresh()
 
+    # ── màn thêm / sửa: chia đôi — trái = văn bản gốc (viền vàng), phải = bản dịch (viền xanh); chế độ "Dịch từng câu" ──
+    def _show_editor(self, tid):
+        t = (self._svc.get_translation(tid) if tid else None) or {}
+        self._ed = {"tid": tid, "title": t.get("title") or "", "jlpt": t.get("jlpt_level") or "—", "jp": t.get("jp") or "", "vi": t.get("vi") or "",
+                    "glossary": t.get("glossary") or "", "note": t.get("note") or "", "mode": "text"}
+        self._draw_editor()
+
+    def _capture(self):
+        """Gom dữ liệu đang gõ về self._ed (cả hai chế độ)."""
+        d = self._ed
+        d["title"], d["jlpt"] = self.title_e.get(), self.jlpt_var.get()
+        d["glossary"], d["note"] = self.gl_t.get("1.0", "end-1c"), self.note_t.get("1.0", "end-1c")
+        if getattr(self, "jp_t", None) is not None and self.jp_t.winfo_exists():
+            d["jp"] = self.jp_t.get("1.0", "end-1c")
+        if getattr(self, "vi_t", None) is not None and self.vi_t.winfo_exists():
+            d["vi"] = self.vi_t.get("1.0", "end-1c")
+        elif getattr(self, "_sv", None):
+            lines = [" ".join(b.get("1.0", "end-1c").split()) for b in self._sv]
+            d["vi"] = "\n".join(x or SENT_TODO for x in lines) if any(lines) else ""
+        return d
+
+    def _on_ed_mode(self, label):
+        self._capture(); self._ed["mode"] = "sent" if label == "Dịch từng câu" else "text"; self._draw_editor()
+
+    def _draw_editor(self):
+        self._clear()
+        self._editing = True
+        d = self._ed; tid = d["tid"]; sent = d["mode"] == "sent"
+        self.jp_t = self.vi_t = None; self._sv = []
+        c = _colors(); bold = ctk.CTkFont(weight="bold")
+        ctk.CTkButton(self._top, text="←", width=40, command=lambda: self._cancel_edit(tid)).pack(side="left", padx=(10, 6), pady=9)
+        ctk.CTkLabel(self._top, text="Sửa bản dịch" if tid else "Thêm bản dịch", font=ctk.CTkFont(size=14, weight="bold")).pack(side="left", padx=6)
+        self.title_e = ctk.CTkEntry(self._top, width=240, placeholder_text="Tiêu đề (không bắt buộc)", font=ctk.CTkFont(family=JP_FONT, size=14))
+        self.title_e.pack(side="left", padx=8); self.title_e.insert(0, d["title"])
+        self.jlpt_var = ctk.StringVar(value=d["jlpt"])
+        ctk.CTkOptionMenu(self._top, values=["—"] + list(JLPT_LEVELS), variable=self.jlpt_var, width=80).pack(side="left", padx=4)
+        seg = ctk.CTkSegmentedButton(self._top, values=["Hai khung", "Dịch từng câu"], command=self._on_ed_mode)
+        seg.set("Dịch từng câu" if sent else "Hai khung"); seg.pack(side="left", padx=10)
+        ctk.CTkButton(self._top, text="Lưu", width=90, command=lambda: self._save_edit(tid)).pack(side="right", padx=14, pady=9)
+        if tid:
+            ctk.CTkButton(self._top, text="Xóa", width=80, fg_color="#c0392b", hover_color="#922b21",
+                          command=lambda: self._delete_edit(tid)).pack(side="right", padx=(0, 4), pady=9)
+        main = ctk.CTkFrame(self._body, fg_color="transparent"); main.grid(row=0, column=0, sticky="nsew")
+        main.grid_rowconfigure(0, weight=1); main.grid_columnconfigure(0, weight=1)
+        if not sent:
+            main.grid_columnconfigure((0, 1), weight=1, uniform="ed")
+            left = ctk.CTkFrame(main, corner_radius=10, border_width=2, border_color=c["accent"]); left.grid(row=0, column=0, sticky="nsew", padx=(12, 6), pady=10)
+            left.grid_rowconfigure(1, weight=1); left.grid_columnconfigure(0, weight=1)
+            ctk.CTkLabel(left, text="原文  Văn bản gốc · Tiếng Nhật *  (mỗi dòng là một đoạn)", font=bold, anchor="w", text_color=c["accent"]).grid(row=0, column=0, sticky="ew", padx=14, pady=(12, 4))
+            self.jp_t = ctk.CTkTextbox(left, wrap="word", font=ctk.CTkFont(family=JP_FONT, size=15)); self.jp_t.grid(row=1, column=0, sticky="nsew", padx=12)
+            self.jp_t.insert("1.0", d["jp"])
+            self.info = ctk.CTkLabel(left, text="", text_color=("gray40", "gray60"), anchor="w", justify="left", wraplength=420)
+            self.info.grid(row=2, column=0, sticky="ew", padx=14, pady=(6, 10))
+            right = ctk.CTkFrame(main, corner_radius=10, border_width=2, border_color=c["info"]); right.grid(row=0, column=1, sticky="nsew", padx=(6, 12), pady=10)
+            right.grid_columnconfigure(0, weight=1); right.grid_rowconfigure(1, weight=5); right.grid_rowconfigure(3, weight=2); right.grid_rowconfigure(5, weight=1)
+            ctk.CTkLabel(right, text="VI  Bản dịch · Tiếng Việt  (mỗi dòng ứng với một đoạn hoặc một câu)", font=bold, anchor="w", text_color=c["info"]).grid(row=0, column=0, sticky="ew", padx=14, pady=(12, 4))
+            self.vi_t = ctk.CTkTextbox(right, wrap="word"); self.vi_t.grid(row=1, column=0, sticky="nsew", padx=12)
+            self.vi_t.insert("1.0", d["vi"])
+            holder, r0 = right, 2
+            for w in (self.jp_t, self.vi_t):
+                w.bind("<KeyRelease>", lambda _: self._count())
+        else:
+            holder = ctk.CTkScrollableFrame(main, corner_radius=10); holder.grid(row=0, column=0, sticky="nsew", padx=12, pady=10)
+            holder.grid_columnconfigure((0, 1), weight=1, uniform="sv")
+            pi = pair_info(d["jp"], d["vi"]); r0 = 0
+            ctk.CTkLabel(holder, text=f"Mỗi câu tiếng Nhật có một ô để ghi nghĩa. Câu bỏ trống sẽ lưu là “{SENT_TODO}” (chưa dịch). Muốn sửa văn bản gốc: quay về “Hai khung”.",
+                         text_color=("gray40", "gray60"), anchor="w", justify="left", wraplength=900).grid(row=0, column=0, columnspan=2, sticky="ew", padx=6, pady=(4, 8))
+            r0 = 1; k = 0
+            if not pi["P"]:
+                ctk.CTkLabel(holder, text="Hãy nhập văn bản tiếng Nhật ở chế độ “Hai khung” trước.").grid(row=1, column=0, columnspan=2, pady=20)
+            for sents in pi["S"]:
+                for sentence in sents:
+                    cur = pi["V"][k] if pi["level"] == "sent" else ""
+                    ctk.CTkLabel(holder, text="▍ " + sentence, anchor="w", justify="left", wraplength=430,
+                                 font=ctk.CTkFont(family=JP_FONT, size=15)).grid(row=r0, column=0, sticky="nw", padx=(6, 10), pady=(6, 2))
+                    box = ctk.CTkTextbox(holder, height=52, wrap="word", border_width=2, border_color=c["info"])
+                    box.grid(row=r0, column=1, sticky="ew", padx=(0, 6), pady=(6, 2)); box.insert("1.0", "" if cur == SENT_TODO else cur)
+                    self._sv.append(box); r0 += 1; k += 1
+                ctk.CTkFrame(holder, height=2, fg_color=("gray80", "gray28")).grid(row=r0, column=0, columnspan=2, sticky="ew", pady=6); r0 += 1
+            self.info = ctk.CTkLabel(holder, text=f"{k} câu", text_color=("gray40", "gray60"), anchor="w")
+            self.info.grid(row=r0, column=0, columnspan=2, sticky="ew", padx=8); r0 += 1
+        ctk.CTkLabel(holder, text="Từ vựng  (mỗi dòng:  từ = nghĩa)", font=bold, anchor="w").grid(row=r0, column=0, columnspan=2 if sent else 1, sticky="ew", padx=14, pady=(10, 4))
+        self.gl_t = ctk.CTkTextbox(holder, wrap="word", height=90 if sent else 0, font=ctk.CTkFont(family=JP_FONT, size=13))
+        self.gl_t.grid(row=r0 + 1, column=0, columnspan=2 if sent else 1, sticky="nsew", padx=12); self.gl_t.insert("1.0", d["glossary"])
+        ctk.CTkLabel(holder, text="Ghi chú", font=bold, anchor="w").grid(row=r0 + 2, column=0, columnspan=2 if sent else 1, sticky="ew", padx=14, pady=(10, 4))
+        self.note_t = ctk.CTkTextbox(holder, wrap="word", height=60 if sent else 0); self.note_t.grid(row=r0 + 3, column=0, columnspan=2 if sent else 1, sticky="nsew", padx=12, pady=(0, 12))
+        self.note_t.insert("1.0", d["note"])
+        for w in (self.title_e, self.gl_t, self.note_t, self.jp_t, self.vi_t, *self._sv):
+            if w is not None:
+                w.bind(KB_SAVE, lambda _e: (self._save_edit(tid), "break")[1])
+                w.bind(KB_ESCAPE, lambda _e: (self._cancel_edit(tid), "break")[1])
+        if not sent:
+            self._count(); self.jp_t.focus_set()
+
+    def _count(self):
+        jp, vi = split_paras(self.jp_t.get("1.0", "end-1c")), split_paras(self.vi_t.get("1.0", "end-1c"))
+        pi = pair_info(self.jp_t.get("1.0", "end-1c"), self.vi_t.get("1.0", "end-1c"))
+        n = sum(len(x) for x in pi["S"])
+        m = f"{len(''.join(jp))} chữ · {len(jp)} đoạn · {n} câu tiếng Nhật"
+        if vi:
+            m += f" · {len(vi)} dòng dịch — " + ("khớp từng đoạn" if pi["level"] == "para" else "khớp từng câu" if pi["level"] == "sent" else "chưa khớp số đoạn / số câu")
+        self.info.configure(text=m)
+
+    def _cancel_edit(self, tid):
+        self._editing = False
+        if tid:
+            self._open = tid
+        self.refresh()
+
+    def _save_edit(self, tid):
+        d = self._capture(); j = d["jlpt"]
+        data = {"title": d["title"], "jp": d["jp"], "vi": d["vi"], "glossary": d["glossary"], "note": d["note"], "jlpt_level": "" if j == "—" else j}
+        new_id, err = self._svc.save_translation(tid, data)
+        if err:
+            return messagebox.showwarning("Chưa lưu", err, parent=self.winfo_toplevel())
+        self._editing = False
+        self._after_save(new_id)
+
+    def _delete_edit(self, tid):
+        if messagebox.askyesno("Xóa", "Xóa bản dịch này? Không thể hoàn tác.", parent=self.winfo_toplevel()):
+            self._svc.delete_translation(tid)
+            self._editing = False; self._open = None
+            self.refresh()
+
     # ── trang đọc ──
     def _show_reader(self):
         self._clear()
@@ -337,7 +406,7 @@ class TranslationsView(ctk.CTkFrame):
         ctk.CTkLabel(self._top, text=t.get("title") or _clip(t["jp"], 24), font=ctk.CTkFont(family=JP_FONT, size=15, weight="bold")).pack(side="left", padx=6)
         ctk.CTkLabel(self._top, text=f"{len(''.join(jp))} chữ · {len(jp)} đoạn" + (f" · {t['jlpt_level']}" if t.get("jlpt_level") else ""),
                      text_color=("gray40", "gray60")).pack(side="left", padx=8)
-        ctk.CTkButton(self._top, text="✏️ Sửa", width=80, command=lambda: TranslationDialog(self.winfo_toplevel(), self._svc, self._after_save, t["id"])).pack(side="right", padx=14, pady=9)
+        ctk.CTkButton(self._top, text="Sửa", width=80, command=lambda: self._show_editor(t["id"])).pack(side="right", padx=14, pady=9)
         seg = ctk.CTkSegmentedButton(self._top, values=[m[1] for m in MODES], command=self._on_mode)
         seg.set(dict(MODES)[self._mode]); seg.pack(side="right", padx=8)
 
@@ -355,12 +424,16 @@ class TranslationsView(ctk.CTkFrame):
         txt.grid(row=0, column=0, sticky="nsew"); sb.grid(row=0, column=1, sticky="ns")
         self._txt = txt
         txt.tag_configure("gl", foreground=RED, underline=True)
-        txt.tag_configure("vi", foreground=c["mute"], font=("Segoe UI", 12), spacing3=18)
+        txt.tag_configure("vi", foreground=c["fg"], background=c["tint"], font=("Segoe UI", 12), spacing3=18, lmargin1=22, lmargin2=22)
+        txt.tag_configure("vimark", foreground=c["info"], background=c["tint"], font=("Segoe UI", 12, "bold"))
+        txt.tag_configure("jpmark", foreground=c["accent"], font=(JP_FONT, 15, "bold"))
+        txt.tag_configure("todo", foreground=c["mute"], font=("Segoe UI", 11, "italic"))
         txt.tag_configure("cover", foreground=c["cover"], background=c["cover"])
         txt.tag_configure("warn", foreground=c["mute"], font=("Segoe UI", 10, "italic"))
         terms = [g["term"] for g in gl]
 
         def put_jp(i, text):
+            txt.insert("end", "▍ ", "jpmark")
             start = txt.index("end-1c")
             txt.insert("end", text)
             end = txt.index("end-1c")
@@ -369,21 +442,28 @@ class TranslationsView(ctk.CTkFrame):
                 txt.tag_add("gl", f"{start}+{a}c", f"{start}+{b}c")
             txt.insert("end", "\n")
 
-        paired = bool(vi) and len(vi) == len(jp)
+        pi = pair_info(t["jp"], t.get("vi"))
         if self._mode in ("two", "jp") or not vi:
             for i, p in enumerate(jp):
                 put_jp(i, p)
-        elif paired:
+        elif pi["level"] == "para":
             for i, p in enumerate(jp):
                 put_jp(i, p)
                 self._put_vi(txt, i, vi[i])
+        elif pi["level"] == "sent":
+            k = 0
+            for i, sents in enumerate(pi["S"]):
+                for sentence in sents:
+                    put_jp(i, sentence)
+                    self._put_vi(txt, k, vi[k]); k += 1
+                txt.insert("end", "\n")
         else:
             for i, p in enumerate(jp):
                 put_jp(i, p)
             txt.insert("end", "\n")
             for i, p in enumerate(vi):
                 self._put_vi(txt, i, p)
-            txt.insert("end", f"\nSố đoạn tiếng Nhật ({len(jp)}) và tiếng Việt ({len(vi)}) khác nhau nên không ghép cặp.\n", "warn")
+            txt.insert("end", f"\nSố dòng dịch ({len(vi)}) không khớp số đoạn ({len(jp)}) hay số câu ({sum(len(x) for x in pi['S'])}) tiếng Nhật nên chưa ghép cặp.\n", "warn")
         txt.bind("<Key>", lambda e: None if e.state & 4 else "break")      # chỉ đọc nhưng vẫn chọn / Ctrl+C được
         txt.bind("<ButtonRelease-1>", lambda e: self.after(30, self._update_sel))
         txt.bind("<KeyRelease>", lambda e: self.after(30, self._update_sel))
@@ -404,9 +484,11 @@ class TranslationsView(ctk.CTkFrame):
             txt.tag_configure(tag, foreground=_colors()["cover"], background=_colors()["cover"], font=("Segoe UI", 12), spacing3=18)
             txt.tag_bind(tag, "<Button-1>", lambda e, tg=tag: txt.tag_configure(tg, foreground=_colors()["mute"], background=_colors()["bg"]))
             txt.tag_bind(tag, "<Enter>", lambda e: txt.configure(cursor="hand2")); txt.tag_bind(tag, "<Leave>", lambda e: txt.configure(cursor="xterm"))
-            txt.insert("end", text + "\n", (tag,))
+            txt.insert("end", "▎ ", "vimark"); txt.insert("end", text + "\n", (tag,))
+        elif text == SENT_TODO:
+            txt.insert("end", "▎ ", "vimark"); txt.insert("end", "chưa dịch\n", ("todo",))
         else:
-            txt.insert("end", text + "\n", ("vi",))
+            txt.insert("end", "▎ ", "vimark"); txt.insert("end", text + "\n", ("vi",))
 
     def _side_panel(self, main, t, gl, vi):
         side = ctk.CTkFrame(main, corner_radius=10); side.grid(row=0, column=1, sticky="nsew", padx=(6, 12), pady=10)
@@ -487,7 +569,7 @@ class TranslationsView(ctk.CTkFrame):
             a, b = txt.index("sel.first"), txt.index("sel.last")
         except tk.TclError:
             return None
-        text = " ".join(txt.get(a, b).split())
+        text = " ".join(txt.get(a, b).replace("▍", "").replace("▎", "").split())
         if not text or len(text) > 300:
             return None
         pi = next((int(n[1:]) for n in txt.tag_names(a) if n.startswith("p") and n[1:].isdigit()), None)

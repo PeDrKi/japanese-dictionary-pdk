@@ -6,6 +6,9 @@ from ui.tooltip import Tooltip
 from ui.kanji_decomposition_dialog import KanjiDecompositionDialog
 from infrastructure.media import open_with_default_app
 from domain.srs_display import format_due_info, format_ease_label
+from domain.pos import pos_path
+from domain.senses import parse_senses, sense_line
+from domain.groups import name_kind_label, name_kind_color, name_group, parse_extra
 from constants import (
     CARD_TYPES, CARD_STATUSES, JLPT_LEVELS, JLPT_LEVELS_OPT, POS_LABELS,
     TYPE_LABELS, TYPE_LABELS_FULL, STATUS_COLORS, STATUS_LABELS,
@@ -41,13 +44,17 @@ class CardDetail(ctk.CTkFrame):
     """
 
     def __init__(self, master, deck_service, decomposition_service=None,
-                 on_edit=None, on_delete=None, on_toggle_fav=None, **kwargs):
+                 on_edit=None, on_delete=None, on_toggle_fav=None,
+                 compound_provider=None, on_compound=None, on_to_conj=None, **kwargs):
         super().__init__(master, corner_radius=0, width=300, **kwargs)
         self._deck_service          = deck_service
         self._decomposition_service = decomposition_service
         self.on_edit       = on_edit
         self.on_delete     = on_delete
         self.on_toggle_fav = on_toggle_fav
+        self._compound_provider = compound_provider   # callable(kanji) -> list[dict]
+        self._on_to_conj        = on_to_conj          # callable(card_id) -> hộp thoại Thêm vào Chia động từ
+        self._on_compound       = on_compound         # callable(kanji) -> mở hộp thoại Ghép kanji
         self._card         = None
         self.grid_propagate(False)
         self._build()
@@ -104,6 +111,16 @@ class CardDetail(ctk.CTkFrame):
                       command=self._open_deck_assign)
         _deck_btn.pack(side="left", padx=2)
 
+        from ui import vault_ui
+        if vault_ui.enabled():
+            _vault_btn = ctk.CTkButton(btn_frame, text="📦", width=32, height=32, corner_radius=16,
+                          fg_color="transparent", hover_color=("gray80", "gray30"),
+                          text_color=("gray10", "gray90"),
+                          font=ctk.CTkFont(size=14),
+                          command=self._stash)
+            _vault_btn.pack(side="left", padx=2)
+            Tooltip(_vault_btn, "Cất vào kho — ẩn thẻ khỏi mọi nơi, giữ nguyên tiến độ")
+
         # Only shown for single-character kanji cards (see _render_header)
         self._decompose_btn = ctk.CTkButton(
             btn_frame, text="🧩", width=32, height=32, corner_radius=16,
@@ -154,6 +171,8 @@ class CardDetail(ctk.CTkFrame):
         self._render_character(c)
         self._render_readings(c)
         self._render_meanings(c)
+        self._render_compounds(c)
+        self._render_to_conj(c)
         self._render_examples(c)
         self._render_media(c)
         self._render_srs(c)
@@ -196,6 +215,11 @@ class CardDetail(ctk.CTkFrame):
                      fg_color=s_color, corner_radius=8,
                      text_color="white").pack(pady=(0,8))
 
+        nk = c.get("name_kind")
+        if name_kind_label(nk):   # thẻ tên riêng: nhãn màu nổi bật
+            ctk.CTkLabel(char_frame, text=f"  Tên riêng · {name_kind_label(nk)}  ", font=ctk.CTkFont(size=11, weight="bold"),
+                         fg_color=name_kind_color(nk), corner_radius=8, text_color="white").pack(pady=(0, 8))
+
         if c.get("jlpt_level"):
             ctk.CTkLabel(char_frame, text=c["jlpt_level"],
                          font=ctk.CTkFont(size=11, weight="bold"),
@@ -208,25 +232,25 @@ class CardDetail(ctk.CTkFrame):
         f = self._scroll
         t = c.get("type")
         if t == TYPE_KANJI:
-            self._section(f, "📖 Cách đọc")
-            if c.get("reading_on"):
-                self._row(f, "On-yomi (音)", c["reading_on"],  color="#9B7FE8")
+            self._section(f, "Cách đọc")
             if c.get("reading_kun"):
                 self._row(f, "Kun-yomi (訓)", c["reading_kun"], color="#3ECFCF")
+            if c.get("reading_on"):
+                self._row(f, "On-yomi (音)", c["reading_on"],  color="#9B7FE8")
             if c.get("reading_hanviet"):
                 self._row(f, "Hán Việt", c["reading_hanviet"], color="#F0B429")
             if c.get("romaji"):
                 self._row(f, "Romaji", c["romaji"])
         elif t in (TYPE_HIRAGANA, TYPE_KATAKANA):
-            self._section(f, "📖 Phiên âm")
+            self._section(f, "Phiên âm")
             if c.get("reading_kana"):
                 self._row(f, "Kana",   c["reading_kana"])
             if c.get("romaji"):
                 self._row(f, "Romaji", c["romaji"])
         elif t == TYPE_VOCAB:
-            self._section(f, "📖 Cách đọc")
+            self._section(f, "Cách đọc")
             if c.get("pos") in POS_LABELS:
-                self._row(f, "Từ loại", POS_LABELS[c["pos"]], color="#4ECB85")
+                self._row(f, "Từ loại", pos_path(c["pos"]), color="#4ECB85")
             if c.get("reading_kana"):
                 self._row(f, "Furigana", c["reading_kana"],
                           color="#3ECFCF", big=True)
@@ -243,13 +267,43 @@ class CardDetail(ctk.CTkFrame):
             self._row(f, "Tiếng Việt", c["meaning_vi"], color="#4ECB85", big=True)
         if c.get("meaning_en"):
             self._row(f, "Tiếng Anh",  c["meaning_en"])
+        senses = parse_senses(c.get("senses"))
+        if senses:   # nghĩa / từ loại khác của cùng một từ
+            self._section(f, f"Nghĩa khác ({len(senses)})")
+            for sd in senses:
+                ctk.CTkLabel(f, text="•  " + sense_line(sd), anchor="w", justify="left", wraplength=250,
+                             font=ctk.CTkFont(family="Noto Sans JP", size=12)).pack(fill="x", padx=16, pady=1)
+
+    def _render_to_conj(self, c: dict):
+        """Thẻ động từ: nút chuyển sang bảng Chia động từ (thẻ vẫn ở tab Thẻ)."""
+        if not self._on_to_conj or c.get("type") == TYPE_KANJI:
+            return
+        from application.material_service import MaterialService
+        if not MaterialService.card_verb_grp(c):
+            return
+        ctk.CTkButton(self._scroll, text="活  Chuyển sang Chia động từ", height=30, fg_color=("gray75", "gray35"),
+                      text_color=("gray10", "gray90"),
+                      command=lambda: self._on_to_conj(c["id"])).pack(anchor="w", padx=16, pady=(10, 0))
+
+    def _render_compounds(self, c: dict):
+        """Thẻ kanji đơn: các từ đã có chứa chữ này + nút mở công cụ Ghép kanji."""
+        if c.get("type") != TYPE_KANJI or len(c.get("character", "")) != 1 or not self._compound_provider:
+            return
+        f = self._scroll
+        words = self._compound_provider(c["character"])
+        self._section(f, f"Từ ghép ({len(words)})" if words else "Từ ghép")
+        text = "   ".join(f"{w['character']} {w.get('meaning_vi') or ''}".strip() for w in words[:20]) or "Chưa có từ nào chứa chữ này."
+        ctk.CTkLabel(f, text=text, font=ctk.CTkFont(family="Noto Sans JP", size=12), anchor="w", justify="left",
+                     wraplength=250).pack(fill="x", padx=16)
+        if self._on_compound:
+            ctk.CTkButton(f, text="Ghép với kanji khác", height=28, command=lambda: self._on_compound(c["character"])).pack(anchor="w", padx=16, pady=(6, 0))
 
     def _render_examples(self, c: dict):
         """Example sentence box."""
         if not c.get("example_jp") and not c.get("example_vi"):
             return
         f = self._scroll
-        self._section(f, "📝 Ví dụ")
+        self._section(f, "Ví dụ")
         ex_frame = ctk.CTkFrame(f, fg_color=("gray88","gray22"), corner_radius=8)
         ex_frame.pack(fill="x", padx=16, pady=4)
         if c.get("example_jp"):
@@ -272,7 +326,7 @@ class CardDetail(ctk.CTkFrame):
             return
 
         f = self._scroll
-        self._section(f, "🖼️  Media")
+        self._section(f, "Media")
 
         if image_path:
             if not os.path.exists(image_path):
@@ -298,7 +352,7 @@ class CardDetail(ctk.CTkFrame):
                                  text_color=("gray50", "gray55")).pack(padx=16, pady=4, anchor="w")
 
         if audio_path:
-            ctk.CTkButton(f, text="🔊  Phát âm thanh", height=32,
+            ctk.CTkButton(f, text="Phát âm thanh", height=32,
                           command=lambda p=audio_path: self._play_audio(p)
                           ).pack(padx=16, pady=(4, 8), anchor="w")
 
@@ -312,7 +366,7 @@ class CardDetail(ctk.CTkFrame):
         if "srs_due_date" not in c:
             return  # lightweight dict without SRS columns (shouldn't happen, but be safe)
         f = self._scroll
-        self._section(f, "🎯  Ôn tập ngắt quãng (SRS)")
+        self._section(f, "Ôn tập ngắt quãng (SRS)")
         self._row(f, "Trạng thái", format_due_info(c.get("srs_due_date")))
         self._row(f, "Độ dễ",      format_ease_label(c.get("srs_ease")))
 
@@ -323,7 +377,7 @@ class CardDetail(ctk.CTkFrame):
         rows = self._deck_service.get_decks_for_card(c["id"])
 
         f = self._scroll
-        self._section(f, "📁  Bộ thẻ")
+        self._section(f, "Bộ thẻ")
         if not rows:
             ctk.CTkLabel(f, text="Chưa thuộc bộ thẻ nào",
                          font=ctk.CTkFont(size=11),
@@ -338,12 +392,16 @@ class CardDetail(ctk.CTkFrame):
     def _render_info(self, c: dict):
         """Stroke count, source, date added."""
         extras = []
+        g = name_group(c.get("name_kind"))
+        if g:   # các trường riêng của nhóm
+            ex = parse_extra(c.get("extra"))
+            extras += [(fld["label"], ex[fld["k"]]) for fld in g["fields"] if ex.get(fld["k"])]
         if c.get("stroke_count"):
-            extras.append(("✏️  Số nét",    str(c["stroke_count"])))
+            extras.append(("Số nét",    str(c["stroke_count"])))
         if c.get("source"):
-            extras.append(("📚  Nguồn",     c["source"]))
+            extras.append(("Nguồn",     c["source"]))
         if c.get("created_at"):
-            extras.append(("📅  Ngày thêm", c["created_at"][:10]))
+            extras.append(("Ngày thêm", c["created_at"][:10]))
         if not extras:
             return
         f = self._scroll
@@ -406,6 +464,20 @@ class CardDetail(ctk.CTkFrame):
         from ui.card_detail import DeckAssignDialog
         DeckAssignDialog(self, self._deck_service, card=self._card,
                          on_done=self._on_deck_done)
+
+    def _stash(self):
+        if not self._card:
+            return
+        from ui import vault_ui
+        res = vault_ui.stash_cards(self, [self._card["id"]])
+        if not res:
+            return
+        root = self.winfo_toplevel()
+        if hasattr(root, "_on_cards_changed"):
+            root._on_cards_changed()
+        if hasattr(root, "vault"):
+            root.vault.refresh()
+        self.clear()
 
     def _on_deck_done(self):
         # Notify sidebar to refresh deck counts
@@ -480,7 +552,7 @@ class DeckAssignDialog(ctk.CTkToplevel):
         ctk.CTkButton(btn_f, text="✕  Hủy",
                       fg_color=("gray75","gray35"), text_color=("gray10","gray90"),
                       command=self.destroy, width=100).pack(side="left")
-        ctk.CTkButton(btn_f, text="💾  Lưu",
+        ctk.CTkButton(btn_f, text="Lưu",
                       command=self._save, height=36).pack(side="right")
 
     def _save(self):

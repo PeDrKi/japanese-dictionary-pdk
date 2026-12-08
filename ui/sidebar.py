@@ -21,6 +21,11 @@ from constants import (
 logger = logging.getLogger(__name__)
 
 
+
+def _ic(x):
+    """Icon + 2 dấu cách nếu có (icon không còn mặc định)."""
+    return f"{x['icon']}  " if x.get("icon") else ""
+
 class Sidebar(ctk.CTkFrame):
     def __init__(self, master, card_service, deck_service, stats_service, on_select_callback, **kwargs):
         super().__init__(master, width=220, corner_radius=0, **kwargs)
@@ -47,8 +52,8 @@ class Sidebar(ctk.CTkFrame):
         self._divider()
 
         # Library section
-        self._section_label("📚 THƯ VIỆN")
-        self._nav_btn("🗂️  Tất cả",   ("all",      None), is_default=True)
+        self._section_label("THƯ VIỆN")
+        self._nav_btn("Tất cả",   ("all",      None), is_default=True)
         self._nav_btn("⭐  Yêu thích", ("favorite", None))
         self._nav_btn("🆕  Mới thêm",  ("new_status",None))
 
@@ -66,7 +71,7 @@ class Sidebar(ctk.CTkFrame):
         # Deck section header
         deck_hdr = ctk.CTkFrame(self, fg_color="transparent")
         deck_hdr.pack(fill="x", padx=12, pady=(0,4))
-        ctk.CTkLabel(deck_hdr, text="📁 BỘ THẺ",
+        ctk.CTkLabel(deck_hdr, text="BỘ THẺ",
                      font=ctk.CTkFont(size=10, weight="bold"),
                      text_color=("gray50","gray60")).pack(side="left")
         ctk.CTkButton(deck_hdr, text="＋", width=24, height=24,
@@ -131,8 +136,8 @@ class Sidebar(ctk.CTkFrame):
     def _open_add_menu(self):
         """Nút "+" ở header BỘ THẺ → chọn thêm Danh mục hay thêm Bộ thẻ."""
         menu = tk.Menu(self, tearoff=0)
-        menu.add_command(label="🗂️  Thêm danh mục", command=self._open_add_category)
-        menu.add_command(label="📁  Thêm bộ thẻ",   command=lambda: self._open_add_deck())
+        menu.add_command(label="Thêm danh mục", command=self._open_add_category)
+        menu.add_command(label="Thêm bộ thẻ",   command=lambda: self._open_add_deck())
         try:
             x = self.winfo_pointerx(); y = self.winfo_pointery()
             menu.tk_popup(x, y)
@@ -197,7 +202,7 @@ class Sidebar(ctk.CTkFrame):
 
         arrow = "▸" if collapsed else "▾"
         toggle_btn = ctk.CTkButton(
-            hdr, text=f"{arrow}  {cat['icon']}  {cat['name']}  ({cat['deck_count']})",
+            hdr, text=f"{arrow}  {_ic(cat)}{cat['name']}  ({cat['deck_count']})",
             anchor="w", height=28, corner_radius=6,
             fg_color="transparent", hover_color=("gray82","gray28"),
             text_color=("gray5","gray95"), font=ctk.CTkFont(size=12, weight="bold"),
@@ -227,12 +232,12 @@ class Sidebar(ctk.CTkFrame):
 
     def _category_context_menu(self, event, cat: dict):
         menu = tk.Menu(self, tearoff=0)
-        menu.add_command(label="✏️  Đổi tên / Sửa danh mục",
+        menu.add_command(label="Đổi tên / Sửa danh mục",
                          command=lambda: self._edit_category(cat))
-        menu.add_command(label="📁  Thêm bộ thẻ vào đây",
+        menu.add_command(label="Thêm bộ thẻ vào đây",
                          command=lambda: self._open_add_deck(cat["id"]))
         menu.add_separator()
-        menu.add_command(label="🗑️  Xóa danh mục (giữ lại bộ thẻ bên trong)",
+        menu.add_command(label="Xóa danh mục (giữ lại bộ thẻ bên trong)",
                          command=lambda: self._delete_category(cat["id"]))
         menu.tk_popup(event.x_root, event.y_root)
 
@@ -254,7 +259,7 @@ class Sidebar(ctk.CTkFrame):
         row.pack(fill="x", pady=1, padx=(indent, 0))
         btn = ctk.CTkButton(
             row,
-            text=f"{deck['icon']}  {deck['name']}  ({deck['card_count']})",
+            text=f"{_ic(deck)}{deck['name']}  ({deck['card_count']})",
             anchor="w", height=30, corner_radius=6,
             fg_color="transparent", hover_color=("gray80","gray30"),
             text_color=("gray10","gray90"), font=ctk.CTkFont(size=12),
@@ -276,12 +281,25 @@ class Sidebar(ctk.CTkFrame):
 
     def _deck_context_menu(self, event, deck: dict):
         menu = tk.Menu(self, tearoff=0)
-        menu.add_command(label="✏️  Đổi tên / Sửa",
+        menu.add_command(label="Đổi tên / Sửa",
                          command=lambda: self._edit_deck(deck))
+        from ui import vault_ui
+        if vault_ui.enabled():
+            menu.add_command(label="Chuyển cả bộ thẻ vào kho", command=lambda: self._stash_deck(deck))
         menu.add_separator()
-        menu.add_command(label="🗑️  Xóa deck",
+        menu.add_command(label="Xóa deck",
                          command=lambda: self._delete_deck(deck["id"]))
         menu.tk_popup(event.x_root, event.y_root)
+
+    def _stash_deck(self, deck: dict):
+        from ui import vault_ui
+        if vault_ui.stash_deck(self, deck):
+            root = self.winfo_toplevel()
+            if hasattr(root, "vault"):
+                root.vault.refresh()
+            if hasattr(root, "_on_cards_changed"):
+                root._on_cards_changed()
+            self.refresh_decks()
 
     def _edit_deck(self, deck: dict):
         EditDeckDialog(self, self._deck_service, deck=deck, on_save=self._on_deck_edited)
@@ -300,10 +318,10 @@ class Sidebar(ctk.CTkFrame):
             s = self._stats_service.get_summary()
             due = self._card_service.due_count()
             self.stats_label.configure(
-                text=f"📊 Tổng: {s['total']} thẻ\n"
+                text=f"Tổng: {s['total']} thẻ\n"
                      f"⭐ Yêu thích: {s['favorites']}\n"
                      f"✅ Đã nhớ: {s['by_status'].get('known', 0)}\n"
-                     f"🎯 Cần ôn hôm nay: {due}")
+                     f"Cần ôn hôm nay: {due}")
             self._stats_dirty = False
         except Exception as e:
             logger.debug(f"Sidebar stats refresh failed: {e}")
@@ -329,7 +347,7 @@ class DeckDialog(ctk.CTkToplevel):
         # id -> "icon  Tên" cho dropdown; "" nghĩa là không chọn danh mục
         self._categories = self._deck_service.list_categories()
         self._cat_labels = ["— Không thuộc danh mục —"] + [
-            f"{c['icon']}  {c['name']}" for c in self._categories
+            f"{_ic(c)}{c['name']}" for c in self._categories
         ]
         self._default_category_id = default_category_id
         self._build()
@@ -348,13 +366,13 @@ class DeckDialog(ctk.CTkToplevel):
         default_label = self._cat_labels[0]
         for c in self._categories:
             if c["id"] == self._default_category_id:
-                default_label = f"{c['icon']}  {c['name']}"
+                default_label = f"{_ic(c)}{c['name']}"
         self.cat_var = ctk.StringVar(value=default_label)
         ctk.CTkOptionMenu(self, values=self._cat_labels,
                           variable=self.cat_var).pack(fill="x", padx=20)
 
         ctk.CTkLabel(self, text="Icon").pack(anchor="w", **p)
-        self.icon_var = ctk.StringVar(value=self.ICONS[0])
+        self.icon_var = ctk.StringVar(value="")
         IconPickerField(self, self.icon_var).pack(fill="x", padx=20)
 
         ctk.CTkLabel(self, text="Màu sắc").pack(anchor="w", **p)
@@ -365,13 +383,13 @@ class DeckDialog(ctk.CTkToplevel):
             ctk.CTkRadioButton(color_f, text="●", variable=self.color_var,
                                value=c, text_color=c, width=32).pack(side="left", padx=1)
 
-        ctk.CTkButton(self, text="💾  Lưu", command=self._save,
+        ctk.CTkButton(self, text="Lưu", command=self._save,
                       height=38).pack(fill="x", padx=20, pady=(16,8))
 
     def _selected_category_id(self):
         label = self.cat_var.get()
         for c in self._categories:
-            if f"{c['icon']}  {c['name']}" == label:
+            if f"{_ic(c)}{c['name']}" == label:
                 return c["id"]
         return None
 
@@ -395,7 +413,7 @@ class EditDeckDialog(ctk.CTkToplevel):
         self._deck_service = deck_service
         self.deck    = deck
         self.on_save = on_save
-        self.title("✏️  Sửa bộ thẻ")
+        self.title("Sửa bộ thẻ")
         self.geometry("420x460")
         self.minsize(380, 420)
         self.resizable(True, True)
@@ -404,7 +422,7 @@ class EditDeckDialog(ctk.CTkToplevel):
 
         self._categories = self._deck_service.list_categories()
         self._cat_labels = ["— Không thuộc danh mục —"] + [
-            f"{c['icon']}  {c['name']}" for c in self._categories
+            f"{_ic(c)}{c['name']}" for c in self._categories
         ]
         self._build()
 
@@ -427,13 +445,13 @@ class EditDeckDialog(ctk.CTkToplevel):
         cur_cat_id = self.deck.get("category_id")
         for c in self._categories:
             if c["id"] == cur_cat_id:
-                current_label = f"{c['icon']}  {c['name']}"
+                current_label = f"{_ic(c)}{c['name']}"
         self.cat_var = ctk.StringVar(value=current_label)
         ctk.CTkOptionMenu(self, values=self._cat_labels,
                           variable=self.cat_var).pack(fill="x", padx=20)
 
         ctk.CTkLabel(self, text="Icon").pack(anchor="w", **p)
-        self.icon_var = ctk.StringVar(value=self.deck.get("icon", "📁"))
+        self.icon_var = ctk.StringVar(value=self.deck.get("icon") or "")
         IconPickerField(self, self.icon_var).pack(fill="x", padx=20)
 
         ctk.CTkLabel(self, text="Màu sắc").pack(anchor="w", **p)
@@ -449,13 +467,13 @@ class EditDeckDialog(ctk.CTkToplevel):
         ctk.CTkButton(btn_row, text="✕  Hủy",
                       fg_color=("gray75","gray35"), text_color=("gray10","gray90"),
                       command=self.destroy, width=100).pack(side="left")
-        ctk.CTkButton(btn_row, text="💾  Lưu",
+        ctk.CTkButton(btn_row, text="Lưu",
                       command=self._save, height=36).pack(side="right")
 
     def _selected_category_id(self):
         label = self.cat_var.get()
         for c in self._categories:
-            if f"{c['icon']}  {c['name']}" == label:
+            if f"{_ic(c)}{c['name']}" == label:
                 return c["id"]
         return None
 
@@ -485,7 +503,7 @@ class CategoryDialog(ctk.CTkToplevel):
         super().__init__(master)
         self.category = category
         self.on_save  = on_save
-        self.title("✏️  Sửa danh mục" if category else "🗂️  Thêm danh mục mới")
+        self.title("Sửa danh mục" if category else "Thêm danh mục mới")
         self.geometry("420x260")
         self.minsize(420, 240)
         self.resizable(True, True)
@@ -503,7 +521,7 @@ class CategoryDialog(ctk.CTkToplevel):
         self.name_entry.pack(fill="x", **p)
 
         ctk.CTkLabel(self, text="Icon").pack(anchor="w", **p)
-        default_icon = self.category.get("icon", self.ICONS[0]) if self.category else self.ICONS[0]
+        default_icon = (self.category.get("icon") or "") if self.category else ""
         self.icon_var = ctk.StringVar(value=default_icon)
         IconPickerField(self, self.icon_var).pack(fill="x", padx=20)
 
@@ -512,7 +530,7 @@ class CategoryDialog(ctk.CTkToplevel):
         ctk.CTkButton(btn_row, text="✕  Hủy",
                       fg_color=("gray75","gray35"), text_color=("gray10","gray90"),
                       command=self.destroy, width=100).pack(side="left")
-        ctk.CTkButton(btn_row, text="💾  Lưu",
+        ctk.CTkButton(btn_row, text="Lưu",
                       command=self._save, height=36).pack(side="right")
 
     def _save(self):

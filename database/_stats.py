@@ -11,10 +11,10 @@ from ._common import get_connection, _db_op
 def get_stats():
     conn      = get_connection()
     cur       = conn.cursor()
-    total     = cur.execute("SELECT COUNT(*) FROM cards WHERE deleted_at IS NULL").fetchone()[0]
-    by_type   = dict(cur.execute("SELECT type, COUNT(*) FROM cards WHERE deleted_at IS NULL GROUP BY type").fetchall())
-    by_status = dict(cur.execute("SELECT status, COUNT(*) FROM cards WHERE deleted_at IS NULL GROUP BY status").fetchall())
-    favs      = cur.execute("SELECT COUNT(*) FROM cards WHERE is_favorite=1 AND deleted_at IS NULL").fetchone()[0]
+    total     = cur.execute("SELECT COUNT(*) FROM cards WHERE deleted_at IS NULL AND vault_id IS NULL").fetchone()[0]
+    by_type   = dict(cur.execute("SELECT type, COUNT(*) FROM cards WHERE deleted_at IS NULL AND vault_id IS NULL GROUP BY type").fetchall())
+    by_status = dict(cur.execute("SELECT status, COUNT(*) FROM cards WHERE deleted_at IS NULL AND vault_id IS NULL GROUP BY status").fetchall())
+    favs      = cur.execute("SELECT COUNT(*) FROM cards WHERE is_favorite=1 AND deleted_at IS NULL AND vault_id IS NULL").fetchone()[0]
     return {"total": total, "by_type": by_type, "by_status": by_status, "favorites": favs}
 
 
@@ -23,17 +23,17 @@ def get_full_stats():
     conn = get_connection()
     cur  = conn.cursor()
 
-    total     = cur.execute("SELECT COUNT(*) FROM cards WHERE deleted_at IS NULL").fetchone()[0]
-    by_type   = dict(cur.execute("SELECT type, COUNT(*) FROM cards WHERE deleted_at IS NULL GROUP BY type").fetchall())
-    by_status = dict(cur.execute("SELECT status, COUNT(*) FROM cards WHERE deleted_at IS NULL GROUP BY status").fetchall())
+    total     = cur.execute("SELECT COUNT(*) FROM cards WHERE deleted_at IS NULL AND vault_id IS NULL").fetchone()[0]
+    by_type   = dict(cur.execute("SELECT type, COUNT(*) FROM cards WHERE deleted_at IS NULL AND vault_id IS NULL GROUP BY type").fetchall())
+    by_status = dict(cur.execute("SELECT status, COUNT(*) FROM cards WHERE deleted_at IS NULL AND vault_id IS NULL GROUP BY status").fetchall())
     by_jlpt   = dict(cur.execute(
-        "SELECT COALESCE(jlpt_level,'なし'), COUNT(*) FROM cards WHERE deleted_at IS NULL GROUP BY jlpt_level"
+        "SELECT COALESCE(jlpt_level,'なし'), COUNT(*) FROM cards WHERE deleted_at IS NULL AND vault_id IS NULL GROUP BY jlpt_level"
     ).fetchall())
-    favorites = cur.execute("SELECT COUNT(*) FROM cards WHERE is_favorite=1 AND deleted_at IS NULL").fetchone()[0]
+    favorites = cur.execute("SELECT COUNT(*) FROM cards WHERE is_favorite=1 AND deleted_at IS NULL AND vault_id IS NULL").fetchone()[0]
 
     daily_added = cur.execute("""
         SELECT DATE(created_at) as day, COUNT(*) as n FROM cards
-        WHERE created_at >= DATE('now','-30 days') AND deleted_at IS NULL
+        WHERE created_at >= DATE('now','-30 days') AND deleted_at IS NULL AND vault_id IS NULL
         GROUP BY day ORDER BY day
     """).fetchall()
 
@@ -43,13 +43,13 @@ def get_full_stats():
     completeness = {}
     for f in fields:
         n = cur.execute(
-            f"SELECT COUNT(*) FROM cards WHERE {f} IS NOT NULL AND {f}!='' AND deleted_at IS NULL"
+            f"SELECT COUNT(*) FROM cards WHERE {f} IS NOT NULL AND {f}!='' AND deleted_at IS NULL AND vault_id IS NULL"
         ).fetchone()[0]
         completeness[f] = round(n / total * 100) if total else 0
 
     sources    = cur.execute("""
         SELECT COALESCE(source,'(chưa có)'), COUNT(*) as n FROM cards
-        WHERE deleted_at IS NULL GROUP BY source ORDER BY n DESC LIMIT 6
+        WHERE deleted_at IS NULL AND vault_id IS NULL GROUP BY source ORDER BY n DESC LIMIT 6
     """).fetchall()
     total_sessions = cur.execute("SELECT COUNT(*) FROM study_sessions").fetchone()[0]
     correct        = cur.execute("SELECT COUNT(*) FROM study_sessions WHERE result='correct'").fetchone()[0]
@@ -58,8 +58,9 @@ def get_full_stats():
         WHERE studied_at >= DATE('now','-30 days') GROUP BY day ORDER BY day
     """).fetchall()
     deck_sizes = cur.execute("""
-        SELECT d.name, COUNT(dc.card_id) as n FROM decks d
+        SELECT d.name, COUNT(cc.id) as n FROM decks d
         LEFT JOIN deck_cards dc ON d.id=dc.deck_id AND dc.deleted_at IS NULL
+        LEFT JOIN cards cc ON cc.id=dc.card_id AND cc.vault_id IS NULL
         WHERE d.deleted_at IS NULL GROUP BY d.id ORDER BY n DESC
     """).fetchall()
     return {

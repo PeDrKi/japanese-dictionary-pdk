@@ -13,7 +13,8 @@ and cached at module level, the same spirit as infrastructure/settings.py.
 import os
 from typing import Optional
 
-_DATA_PATH = os.path.join(os.path.dirname(__file__), "data", "kanji_ids.tsv")
+from app_paths import resource_path as _resource_path
+_DATA_PATH = _resource_path("infrastructure", "data", "kanji_ids.tsv")
 _cache: Optional[dict] = None
 
 

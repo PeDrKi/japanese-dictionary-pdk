@@ -33,26 +33,28 @@ from infrastructure.id_gen import uuid7
 
 logger = logging.getLogger(__name__)
 
-SCHEMA_MIN = 12
+SCHEMA_MIN = 16
 PAGE = 1000
 CURSOR_OVERLAP = timedelta(minutes=2)       # chồng lấn khi kéo theo updated_at (an toàn vì mọi thao tác đều idempotent)
 SESSION_OVERLAP = timedelta(days=14)        # lượt ôn nhập muộn từ máy offline
 
 CARD_FIELDS = ["type", "character", "reading_on", "reading_kun", "reading_kana", "reading_hanviet", "romaji",
                "meaning_vi", "meaning_en", "example_jp", "example_vi", "stroke_count", "jlpt_level",
-               "is_favorite", "source", "notes", "pos", "deleted_at"]
+               "is_favorite", "source", "notes", "pos", "name_kind", "senses", "extra", "vault_id", "deleted_at"]
 SRS_FIELDS = ["srs_interval", "srs_ease", "srs_due_date", "study_count", "status"]   # máy chủ tính; chỉ gửi lúc tạo, sau đó chỉ kéo về
-DECK_FIELDS = ["name", "description", "color", "icon", "category_id", "deleted_at"]
+DECK_FIELDS = ["name", "description", "color", "icon", "category_id", "vault_id", "deleted_at"]
 RAD_FIELDS = ["character", "name", "color", "sort_order", "deleted_at"]
+VAULT_FIELDS = ["name", "icon", "sort_order"]
+GROUP_FIELDS = ["name", "color", "builtin", "fields", "sort_order", "hidden"]   # nhóm "từ riêng" (schema 16)
 GRAMMAR_FIELDS = ["title", "meaning_vi", "structure", "explanation", "examples", "jlpt_level"]
 TRANS_FIELDS = ["title", "jp", "vi", "note", "jlpt_level", "glossary"]
 CONJ_FORM_FIELDS = ["name", "kind", "hidden", "sort_order"]
 CONJ_VERB_FIELDS = ["masu", "meaning_vi", "grp", "sort_order"]
-FIELDS = {"cards": CARD_FIELDS, "decks": DECK_FIELDS, "radicals": RAD_FIELDS, "grammar_points": GRAMMAR_FIELDS,
+FIELDS = {"vaults": VAULT_FIELDS, "card_groups": GROUP_FIELDS, "cards": CARD_FIELDS, "decks": DECK_FIELDS, "radicals": RAD_FIELDS, "grammar_points": GRAMMAR_FIELDS,
           "translations": TRANS_FIELDS, "conj_forms": CONJ_FORM_FIELDS, "conj_verbs": CONJ_VERB_FIELDS}
 # Bảng có version (gộp theo trường). Thứ tự quan trọng: cột / động từ phải lên trước các ô (conj_cells).
-VERSIONED = ("decks", "radicals", "cards", "grammar_points", "translations", "conj_forms", "conj_verbs")
-HARD_DELETE_TABLES = ("cards", "decks", "radicals", "deck_categories", "grammar_points", "translations", "conj_forms", "conj_verbs")
+VERSIONED = ("vaults", "card_groups", "decks", "radicals", "cards", "grammar_points", "translations", "conj_forms", "conj_verbs")
+HARD_DELETE_TABLES = ("vaults", "card_groups", "cards", "decks", "radicals", "deck_categories", "grammar_points", "translations", "conj_forms", "conj_verbs")
 UNIQUE_KEY = {"decks": "name", "radicals": "character"}          # chỉ tính hàng chưa xóa
 CARD_TYPES = ("kanji", "hiragana", "katakana", "vocab")
 CARD_STATUSES = ("new", "learning", "known")
@@ -60,6 +62,8 @@ CARD_POS = ("noun", "verb", "verb1", "verb2", "verb3", "adj_i", "adj_na",
             "pronoun", "particle", "adverb", "conjunction", "interjection")
 # bảng con tham chiếu id (để đổi id khi gộp trùng): table → [(bảng con, cột)]
 CHILDREN = {
+    "vaults": [("cards", "vault_id"), ("decks", "vault_id")],
+    "card_groups": [("cards", "name_kind")],
     "decks": [("deck_cards", "deck_id")],
     "radicals": [("radical_cards", "radical_id")],
     "cards": [("deck_cards", "card_id"), ("radical_cards", "card_id"), ("study_sessions", "card_id")],
@@ -486,7 +490,7 @@ class CloudSync:
             self._set_state("rest", self.rest)
 
     def _has_local_changes(self):
-        for t in ("cards", "decks", "radicals", "deck_categories", "deck_cards", "radical_cards", "user_decompositions",
+        for t in ("vaults", "card_groups", "cards", "decks", "radicals", "deck_categories", "deck_cards", "radical_cards", "user_decompositions",
                   "grammar_points", "translations", "conj_forms", "conj_verbs", "conj_cells"):
             if self.db.execute(f"SELECT 1 FROM {t} WHERE dirty=1 LIMIT 1").fetchone():
                 return True
@@ -1031,7 +1035,7 @@ def reset_sync_state(db_path=None, new_ids=False):
         for t in ("_sync_state", "_sync_tombstones"):
             if t in have:
                 c.execute(f"DELETE FROM {t}")
-        for t in ("cards", "decks", "radicals", "deck_categories", "deck_cards", "radical_cards", "user_decompositions",
+        for t in ("vaults", "card_groups", "cards", "decks", "radicals", "deck_categories", "deck_cards", "radical_cards", "user_decompositions",
                   "grammar_points", "translations", "conj_forms", "conj_verbs", "conj_cells"):
             if t not in have:
                 continue
@@ -1043,7 +1047,7 @@ def reset_sync_state(db_path=None, new_ids=False):
         if "study_sessions" in have and "dirty" in cols("study_sessions"):
             c.execute("UPDATE study_sessions SET dirty=2")      # lịch sử: gửi thẳng, không tính lại SRS
         if new_ids:
-            for t in ("deck_categories", "decks", "radicals", "cards", "deck_cards", "radical_cards", "study_sessions",
+            for t in ("vaults", "card_groups", "deck_categories", "decks", "radicals", "cards", "deck_cards", "radical_cards", "study_sessions",
                       "grammar_points", "translations", "conj_forms", "conj_verbs"):
                 if t not in have:
                     continue
@@ -1065,6 +1069,8 @@ def reset_sync_state(db_path=None, new_ids=False):
 
 
 _FK_COLUMNS = {
+    "vaults": (("cards", "vault_id"), ("decks", "vault_id")),
+    "card_groups": (("cards", "name_kind"),),
     "deck_categories": (("decks", "category_id"),),
     "decks": (("deck_cards", "deck_id"),),
     "radicals": (("radical_cards", "radical_id"),),

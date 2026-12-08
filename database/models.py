@@ -23,6 +23,11 @@ from ._common import (
     get_connection,
     close_thread_connection,
 )
+from ._groups import list_card_groups, save_card_group, delete_card_group, reset_card_group, restore_card_group, GroupError  # noqa: F401
+from ._vaults import (
+    list_vaults, get_vault, add_vault, rename_vault, delete_vault, move_cards_to_vault, VaultNameError,
+    list_vault_decks, move_deck_to_vault,
+)
 from ._cards import (
     get_all_cards,
     count_cards,
@@ -87,6 +92,8 @@ from ._study import (
 )
 
 __all__ = [
+    "list_card_groups", "save_card_group", "delete_card_group", "reset_card_group", "restore_card_group", "GroupError",
+    "list_vaults", "get_vault", "add_vault", "rename_vault", "delete_vault", "move_cards_to_vault", "VaultNameError", "list_vault_decks", "move_deck_to_vault",
     "DBError", "get_connection", "close_thread_connection",
     "get_all_cards", "count_cards", "get_due_count", "get_card_by_id",
     "add_card", "update_card", "soft_delete_card", "restore_card",

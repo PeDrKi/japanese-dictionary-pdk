@@ -1,6 +1,7 @@
 import customtkinter as ctk
 import re
 import logging
+from tkinter import messagebox
 from ui.sidebar import Sidebar
 from ui.review_today import ReviewTodayDialog
 from ui.tooltip import Tooltip
@@ -9,10 +10,14 @@ from ui.stats_view import StatsView
 from ui.radical_view import RadicalView
 from ui.grammar_view import GrammarView
 from ui.conj_view import ConjView
+from ui.to_conj_dialog import ToConjDialog
 from ui.translation_view import TranslationsView
+from ui import vault_ui
+from application.vault_service import VaultService
 from application.material_service import MaterialService
 from ui.flashcard import FlashcardLauncher
 from ui.quiz import QuizLauncher
+from ui.match_game import MatchLauncher
 from ui.backup_view import BackupView
 from ui.typing_practice import TypingLauncher
 from ui.sync_dialog import SyncDialog, get_saved_config as get_sync_config
@@ -32,7 +37,7 @@ from application.radical_service import RadicalService
 from infrastructure.db.sqlite_repositories import (
     SqliteStatsRepository, SqliteCardRepository, SqliteDeckRepository,
     SqliteStudySessionRepository, SqliteRadicalRepository, SqliteUserDecompositionRepository,
-    SqliteMaterialRepository,
+    SqliteMaterialRepository, SqliteVaultRepository,
 )
 from infrastructure.kanji_ids import FileKanjiIdsRepository
 from constants import (
@@ -61,7 +66,7 @@ class App(ctk.CTk):
         # File-backed, not SQLite — no DB needed for an offline dataset lookup.
         # user_overrides (SQLite) lets the person override/replace that
         # bundled data per-character — see ui/kanji_decomposition_dialog.py's
-        # "✏️ Sửa" button.
+        # "Sửa" button.
         self.decomposition_service = (decomposition_service if decomposition_service is not None
                                        else DecompositionService(FileKanjiIdsRepository(),
                                                                   SqliteUserDecompositionRepository()))
@@ -69,6 +74,10 @@ class App(ctk.CTk):
 
         self.material_service = material_service if material_service is not None else MaterialService(
             SqliteMaterialRepository(), self.card_service, self.deck_service)
+
+        self.card_service.on_saved.append(self._auto_conj_card)   # thẻ động từ vừa lưu → tự vào Chia động từ
+        self.vault_service = VaultService(SqliteVaultRepository(), self.card_service)
+        vault_ui.set_service(self.vault_service)
 
         install_threadsafe(self)   # luồng nền (sync, Jisho, dịch, thống kê) đẩy việc về luồng giao diện qua hàng đợi
         self._vk = None   # VirtualKeyboard, created lazily on first toggle
@@ -254,7 +263,7 @@ class App(ctk.CTk):
             self.sidebar.refresh_decks()
         if hasattr(self, "stats") and self._current_tab == "stats":
             self.stats.refresh(force=True)
-        if self._current_tab in ("grammar", "conj", "trans"):
+        if self._current_tab in ("grammar", "conj", "trans", "vault"):
             getattr(self, self._current_tab).refresh()
 
         SyncToast.show(
@@ -290,8 +299,8 @@ class App(ctk.CTk):
 
         # Các màn hình (tab chính)
         self._tabs = {}
-        for key, label in (("table", "🗂️ Thư viện"), ("grammar", "📖 Ngữ pháp"), ("conj", "活 Chia ĐT"),
-                           ("trans", "訳 Bản dịch"), ("radicals", "🧩 Bộ thủ"), ("stats", "📊 Thống kê")):
+        for key, label in (("table", "Thư viện"), ("grammar", "Ngữ pháp"), ("conj", "活 Chia ĐT"),
+                           ("trans", "訳 Bản dịch"), ("vault", "Kho"), ("radicals", "Bộ thủ"), ("stats", "Thống kê")):
             self._tabs[key] = put(ctk.CTkButton(navbar, text=label, **tab_cfg, **({} if key == "table" else inactive),
                                                 command=lambda k=key: self._switch_tab(k)))
         self._tab_table = self._tabs["table"]
@@ -299,7 +308,7 @@ class App(ctk.CTk):
         self._tab_radicals = self._tabs["radicals"]
 
         review_btn = put(ctk.CTkButton(
-            navbar, text="🎯 Ôn tập", **{**tab_cfg, "width": 76},
+            navbar, text="Ôn tập", **{**tab_cfg, "width": 76},
             fg_color="#E8A33D", hover_color="#C9862A", text_color="white",
             command=self._open_review_today
         ), padx=(10, 1))
@@ -308,9 +317,14 @@ class App(ctk.CTk):
                 "bạn đã nhớ chúng (lặp lại ngắt quãng - SRS).\n"
                 "Thẻ dễ sẽ giãn cách ôn xa hơn, thẻ khó quay lại sớm hơn.")
 
-        put(ctk.CTkButton(navbar, text="🃏 Thẻ", **{**tab_cfg, "width": 58}, **inactive, command=self._open_flashcard))
-        put(ctk.CTkButton(navbar, text="📝 Quiz", **{**tab_cfg, "width": 62}, **inactive, command=self._open_quiz))
-        put(ctk.CTkButton(navbar, text="⌨️ Gõ", **{**tab_cfg, "width": 58}, **inactive, command=self._open_typing))
+        put(ctk.CTkButton(navbar, text="Thẻ", **{**tab_cfg, "width": 58}, **inactive, command=self._open_flashcard))
+        put(ctk.CTkButton(navbar, text="Quiz", **{**tab_cfg, "width": 62}, **inactive, command=self._open_quiz))
+        put(ctk.CTkButton(navbar, text="Gõ", **{**tab_cfg, "width": 58}, **inactive, command=self._open_typing))
+        put(ctk.CTkButton(navbar, text="Ghép", **{**tab_cfg, "width": 66}, **inactive, command=self._open_match))
+        put(ctk.CTkButton(navbar, text="Từ ghép", **{**tab_cfg, "width": 70}, **inactive, command=self._open_compound))
+        put(ctk.CTkButton(navbar, text="Nhóm", **{**tab_cfg, "width": 62}, **inactive, command=self._open_groups))
+        put(ctk.CTkButton(navbar, text="Cộng đồng", **{**tab_cfg, "width": 84}, **inactive, command=self._open_community))
+        put(ctk.CTkButton(navbar, text="Thi thử", **{**tab_cfg, "width": 70}, **inactive, command=self._open_exams))
 
         self._vk_toggle_btn = put(ctk.CTkButton(
             navbar, text="🈴", **{**tab_cfg, "width": 36}, **inactive,
@@ -351,7 +365,7 @@ class App(ctk.CTk):
 
         # ── Main content ──
         self.table = TableView(self, card_service=self.card_service, deck_service=self.deck_service,
-                                decomposition_service=self.decomposition_service)
+                                decomposition_service=self.decomposition_service, on_to_conj=self._to_conj, on_publish=self._publish_cards)
         self.table.grid(row=1, column=1, sticky="nsew")
 
         self.stats = StatsView(self, stats_service=self.stats_service)
@@ -367,7 +381,8 @@ class App(ctk.CTk):
         self.conj = ConjView(self, self.material_service)
         self.trans = TranslationsView(self, self.material_service, self.card_service, self.deck_service,
                                       grammar_view=self.grammar, on_cards_changed=self._on_cards_changed)
-        for v in (self.grammar, self.conj, self.trans):
+        self.vault = vault_ui.VaultView(self, self.vault_service, on_cards_changed=self._on_cards_changed)
+        for v in (self.grammar, self.conj, self.trans, self.vault):
             v.grid(row=1, column=1, sticky="nsew")
             v.grid_remove()
 
@@ -392,6 +407,7 @@ class App(ctk.CTk):
         self.grammar.grid_remove()
         self.conj.grid_remove()
         self.trans.grid_remove()
+        self.vault.grid_remove()
         self.sidebar.grid_remove()
         for btn in self._tabs.values():
             btn.configure(**inactive)
@@ -408,13 +424,29 @@ class App(ctk.CTk):
             self.radicals.grid()
             self.radicals.refresh()
             self._tab_radicals.configure(**active)
-        elif tab in ("grammar", "conj", "trans"):
+        elif tab in ("grammar", "conj", "trans", "vault"):
             view = getattr(self, tab)
             view.grid()
             view.refresh()
             self._tabs[tab].configure(**active)
 
     # ── Callbacks ─────────────────────────────────────────────────────────────
+
+    def _to_conj(self, ids):
+        """Thẻ đang chọn ở tab Thẻ → hộp thoại thêm vào bảng Chia động từ."""
+        cards = [c for c in (self.card_service.get(i) for i in ids) if c]
+        if not cards:
+            return
+        ToConjDialog(self, self.material_service, cards, self._after_to_conj)
+
+    def _auto_conj_card(self, card_id):
+        card = self.card_service.get(card_id)
+        if card and self.material_service.auto_add_verbs([card]) and hasattr(self, "conj"):
+            self.conj.refresh()
+
+    def _after_to_conj(self, n):
+        self.conj.refresh()
+        messagebox.showinfo("Chia động từ", f"Đã thêm {n} động từ vào tab Chia ĐT (Ctrl+5).", parent=self)
 
     def _on_cards_changed(self):
         """Thẻ mới được tạo từ màn Bản dịch → cập nhật thư viện + thanh bên."""
@@ -433,7 +465,7 @@ class App(ctk.CTk):
         self.bind(KB_REFRESH, lambda _: (
             self.table.load_cards() if self._current_tab == "table"
             else self.radicals.refresh() if self._current_tab == "radicals"
-            else getattr(self, self._current_tab).refresh() if self._current_tab in ("grammar", "conj", "trans")
+            else getattr(self, self._current_tab).refresh() if self._current_tab in ("grammar", "conj", "trans", "vault")
             else self.stats.refresh(force=True)))
         # bind_all (not bind): the keyboard is most useful while typing in a
         # child dialog (CardForm, TypingView...), which self.bind wouldn't reach.
@@ -476,6 +508,72 @@ class App(ctk.CTk):
     def _open_quiz(self):
         QuizLauncher(self, self.card_service, self.deck_service, self.study_service)
 
+    def _open_match(self):
+        MatchLauncher(self, self.card_service, self.deck_service, self.study_service)
+
+    def _open_compound(self):
+        from ui.compound_dialog import CompoundDialog
+        CompoundDialog(self, self.card_service, on_done=lambda: self.table.load_cards())
+
+    def _open_groups(self):
+        """Nhóm từ riêng: tạo / sửa nhóm, màu, trường riêng; Xem = lọc thẻ của nhóm trong bảng chính."""
+        from ui.groups_dialog import GroupsDialog
+
+        def changed():
+            self.table._toolbar.refresh_nk_options()
+            self.table.load_cards()
+
+        def view(key):
+            tb = self.table._toolbar
+            tb.show_name_kind(key)
+            self.table.load_cards()
+        GroupsDialog(self, on_change=changed, on_view=view)
+
+    def _open_community(self):
+        """Chế độ cộng đồng: xem / thêm bản sao / đăng / gỡ / báo cáo bộ thẻ (cần đăng nhập Sync + schema 17)."""
+        config = get_sync_config()
+        if config is None:
+            from tkinter import messagebox
+            messagebox.showinfo("Cộng đồng", "Hãy cấu hình và đăng nhập Sync (Supabase) trước.", parent=self)
+            return
+        from ui.community_dialog import CommunityDialog
+
+        def sync_fn():
+            ok, _stats, err = make_syncer(config).sync()
+            return ok, err
+
+        def imported():
+            self.table.load_cards()
+            if hasattr(self, "_refresh_decks"):
+                self._refresh_decks()
+        CommunityDialog(self, lambda: make_syncer(config), self.deck_service, on_imported=imported, sync_fn=sync_fn)
+
+    def _open_exams(self):
+        """Phòng thi thử: soạn đề trắc nghiệm, thi có tính giờ, xem lịch sử (cần đăng nhập Sync + schema 20)."""
+        config = get_sync_config()
+        if config is None:
+            from tkinter import messagebox
+            messagebox.showinfo("Phòng thi thử", "Hãy cấu hình và đăng nhập Sync (Supabase) trước.", parent=self)
+            return
+        from ui.exam_dialog import ExamDialog
+        ExamDialog(self, lambda: make_syncer(config))
+
+    def _publish_cards(self, ids):
+        """Đăng các thẻ đã chọn thành một bộ cộng đồng mới."""
+        from tkinter import messagebox
+        config = get_sync_config()
+        if config is None:
+            messagebox.showinfo("Cộng đồng", "Hãy cấu hình và đăng nhập Sync (Supabase) trước.", parent=self)
+            return
+        if not ids:
+            return
+        from ui.community_dialog import PublishCardsDialog
+
+        def sync_fn():
+            ok, _stats, err = make_syncer(config).sync()
+            return ok, err
+        PublishCardsDialog(self, list(ids), lambda: make_syncer(config), sync_fn)
+
     def _open_typing(self):
         TypingLauncher(self, self.card_service, self.deck_service, self.study_service)
 
@@ -506,7 +604,7 @@ class App(ctk.CTk):
                 self.sidebar.refresh_decks()
             if hasattr(self, "stats") and self._current_tab == "stats":
                 self.stats.refresh(force=True)
-            if self._current_tab in ("grammar", "conj", "trans"):
+            if self._current_tab in ("grammar", "conj", "trans", "vault"):
                 getattr(self, self._current_tab).refresh()
 
         self._sync_in_progress = True

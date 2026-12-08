@@ -28,13 +28,13 @@ class QuizView(ctk.CTkToplevel):
         "meaning_en":      ("meaning_en",      "Nghĩa tiếng Anh"),
         "romaji":          ("romaji",          "Romaji"),
         "reading_hanviet": ("reading_hanviet", "Âm Hán Việt"),
-        "on":              ("on",              "Âm On-yomi"),
         "kun":             ("kun",             "Âm Kun-yomi"),
+        "on":              ("on",              "Âm On-yomi"),
     }
 
     def __init__(self, master, cards: list, all_cards: list, study_service, ask_mode: str = "meaning_vi"):
         super().__init__(master)
-        self.title("📝  Quiz trắc nghiệm")
+        self.title("Quiz trắc nghiệm")
         self.geometry("580x520")
         self.resizable(False, False)
         self.lift(); self.focus_force()
@@ -71,7 +71,12 @@ class QuizView(ctk.CTkToplevel):
                       corner_radius=6,
                       fg_color=("gray75", "gray35"), text_color=("gray10", "gray90"),
                       command=self._finish
-                      ).grid(row=0, column=1, padx=14, pady=6)
+                      ).grid(row=0, column=2, padx=(4, 14), pady=6)
+        from ui import vault_ui
+        if vault_ui.enabled():
+            ctk.CTkButton(prog, text="Cất", width=70, height=28, corner_radius=6,
+                          fg_color=("gray75", "gray35"), text_color=("gray10", "gray90"),
+                          command=self._stash).grid(row=0, column=1, padx=4, pady=6)
 
         # Thin progress fill
         self._bar_bg = ctk.CTkFrame(self, fg_color=("gray80", "gray30"),
@@ -149,6 +154,15 @@ class QuizView(ctk.CTkToplevel):
         self._render_question()
         self._update_progress()
 
+    def _stash(self):
+        """Cất thẻ đang hỏi vào kho (luôn hỏi chọn kho) và bỏ khỏi phiên."""
+        from ui import vault_ui
+        if not self._current or self._answered:
+            return
+        if vault_ui.stash_in_session(self, self._current["id"], self._queue, self._cards):
+            self._current = None
+            self._next()
+
     def _field_value(self, card: dict, field: str = None):
         """Đọc giá trị đáp án đúng theo ask_field hiện tại.
 
@@ -174,7 +188,7 @@ class QuizView(ctk.CTkToplevel):
         reading = ""
         if self._ask_field not in ("romaji", "on", "kun"):
             if t == "kanji":
-                parts = [x for x in (c.get("reading_on"), c.get("reading_kun")) if x]
+                parts = [x for x in (c.get("reading_kun"), c.get("reading_on")) if x]
                 reading = " / ".join(parts[:1])   # only show on-yomi as hint
             elif c.get("reading_kana"):
                 reading = c["reading_kana"]
@@ -268,7 +282,7 @@ class QuizView(ctk.CTkToplevel):
         for w in self.winfo_children():
             w.destroy()
 
-        ctk.CTkLabel(self, text="📝  Kết quả Quiz",
+        ctk.CTkLabel(self, text="Kết quả Quiz",
                      font=ctk.CTkFont(size=20, weight="bold")).pack(pady=(40, 20))
 
         stats = ctk.CTkFrame(self, fg_color=("gray85", "gray20"), corner_radius=12)
@@ -276,8 +290,8 @@ class QuizView(ctk.CTkToplevel):
         for label, val, color in [
             ("✅  Trả lời đúng",   str(self._correct), COLOR_GREEN),
             ("❌  Trả lời sai",    str(self._wrong),   COLOR_RED),
-            ("📊  Độ chính xác",   f"{acc}%",          COLOR_BLUE),
-            ("📚  Tổng câu hỏi",   str(len(self._cards)), "gray"),
+            ("Độ chính xác",   f"{acc}%",          COLOR_BLUE),
+            ("Tổng câu hỏi",   str(len(self._cards)), "gray"),
         ]:
             row = ctk.CTkFrame(stats, fg_color="transparent")
             row.pack(fill="x", padx=20, pady=6)
@@ -293,7 +307,7 @@ class QuizView(ctk.CTkToplevel):
                       fg_color=("gray75", "gray35"), text_color=("gray10", "gray90"),
                       command=self.destroy, height=42
                       ).pack(side="left", fill="x", expand=True, padx=(0, 8))
-        ctk.CTkButton(btn_row, text="🔄  Làm lại",
+        ctk.CTkButton(btn_row, text="Làm lại",
                       command=self._restart, height=42
                       ).pack(side="right", fill="x", expand=True, padx=(8, 0))
 
@@ -315,8 +329,8 @@ class QuizLauncher(ctk.CTkToplevel):
         "Nghĩa EN":     "meaning_en",
         "Romaji":       "romaji",
         "Hán Việt":     "reading_hanviet",
-        "Âm On-yomi":   "on",
         "Âm Kun-yomi":  "kun",
+        "Âm On-yomi":   "on",
     }
 
     def __init__(self, master, card_service, deck_service, study_service, default_due_only=False):
@@ -325,7 +339,7 @@ class QuizLauncher(ctk.CTkToplevel):
         self._deck_service  = deck_service
         self._study_service = study_service
         self._default_due_only = default_due_only
-        self.title("📝  Cài đặt Quiz")
+        self.title("Cài đặt Quiz")
         self.geometry("420x540")
         self.minsize(420, 400)
         self.resizable(True, True)
@@ -333,7 +347,7 @@ class QuizLauncher(ctk.CTkToplevel):
         self._build()
 
     def _build(self):
-        ctk.CTkLabel(self, text="📝  Quiz Trắc Nghiệm",
+        ctk.CTkLabel(self, text="Quiz Trắc Nghiệm",
                      font=ctk.CTkFont(size=16, weight="bold")).pack(pady=(24, 4))
         self._subtitle_lbl = ctk.CTkLabel(
             self, text="Chọn đúng nghĩa tiếng Việt trong 4 đáp án",
@@ -398,14 +412,14 @@ class QuizLauncher(ctk.CTkToplevel):
             p, values=["10", "20", "30", "50", "Tất cả"], variable=self._limit_var))
         row(f, "Hỏi về", lambda p: ctk.CTkOptionMenu(
             p, values=["Nghĩa VN", "Nghĩa EN", "Romaji", "Hán Việt",
-                       "Âm On-yomi", "Âm Kun-yomi"],
+                       "Âm Kun-yomi", "Âm On-yomi"],
             variable=self._mode_var))
 
         self._due_var = ctk.BooleanVar(value=self._default_due_only)
         due_row = ctk.CTkFrame(f, fg_color="transparent")
         due_row.pack(fill="x", padx=16, pady=(2, 8))
         due_count = self._card_service.due_count()
-        due_cb = ctk.CTkCheckBox(due_row, text=f"🎯 Chỉ ôn thẻ đến hạn ({due_count})",
+        due_cb = ctk.CTkCheckBox(due_row, text=f"Chỉ ôn thẻ đến hạn ({due_count})",
                          variable=self._due_var,
                          font=ctk.CTkFont(size=12))
         due_cb.pack(anchor="w")

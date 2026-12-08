@@ -16,9 +16,10 @@ from datetime import datetime
 
 logger = logging.getLogger(__name__)
 
-_DB_DIR = os.path.join(os.path.dirname(__file__), "..", "database")
-_DB_PATH      = os.path.normpath(os.path.join(_DB_DIR, "japanese.db"))
-_SETTINGS_PATH= os.path.normpath(os.path.join(_DB_DIR, "..", "settings.json"))
+from app_paths import db_path as _db_path, settings_path as _settings_path
+_DB_DIR = os.path.dirname(_db_path())
+_DB_PATH      = _db_path()
+_SETTINGS_PATH= _settings_path()
 
 
 # Các khoá chứa thông tin đăng nhập — KHÔNG đưa vào file backup (backup hay được gửi/lưu lên đám mây)

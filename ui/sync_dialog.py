@@ -74,7 +74,7 @@ class SyncDialog(ctk.CTkToplevel):
             font=ctk.CTkFont(size=10), text_color=("gray45", "gray60"), justify="left", anchor="w"
         ).pack(fill="x", padx=12, pady=8)
 
-        ctk.CTkLabel(self, text="📋  Log", font=ctk.CTkFont(size=11, weight="bold"),
+        ctk.CTkLabel(self, text="Log", font=ctk.CTkFont(size=11, weight="bold"),
                      text_color=("gray50", "gray55"), anchor="w").grid(row=3, column=0, sticky="w", padx=18, pady=(12, 2))
         self._log_box = ctk.CTkTextbox(self, height=140, font=ctk.CTkFont(family="Consolas", size=11),
                                        state="disabled", corner_radius=6)

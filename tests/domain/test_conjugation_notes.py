@@ -63,3 +63,18 @@ def test_add_example_dedupes_and_limits():
     assert st3 == "ok" and ex3 == "A。 | a\nB。"
     assert add_example("x" * 7899, "yy")[1] == "toolong"
     assert parse_examples("A | a\nB") == [("A", "a"), ("B", "")]
+
+
+def test_guess_verb_group_and_verb_from_card():
+    from domain.conjugation import guess_verb_group as gg, verb_from_card as vf
+    for d, r, grp in [("食べる", "たべる", 2), ("見る", "みる", 2), ("飲む", "のむ", 1), ("買う", "かう", 1), ("帰る", "かえる", 1),
+                      ("切る", "きる", 1), ("入る", "はいる", 1), ("知る", "しる", 1), ("勉強する", "べんきょうする", 3),
+                      ("来る", "くる", 3), ("する", "する", 3), ("行く", "いく", 1), ("りんご", "りんご", 0), ("", "", 0),
+                      ("走る", "はしる", 1)]:
+        assert gg(d, r) == grp, d
+    a = vf({"character": "食べる", "reading_kana": "たべる"})
+    assert (a["masu"], a["grp"], a["guessed"]) == ("食べます", 2, True)
+    b = vf({"character": "帰る", "reading_kana": "かえる", "pos": "verb1"})
+    assert (b["masu"], b["grp"], b["guessed"]) == ("帰ります", 1, False)
+    assert vf({"character": "帰る", "reading_kana": "かえる"}, 2)["masu"] == "帰ます"
+    assert vf({"character": "りんご", "reading_kana": "りんご"}) is None

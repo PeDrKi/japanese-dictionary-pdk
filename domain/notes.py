@@ -91,3 +91,22 @@ def guess_card_type(word):
     if len(w) == 1 and "一" <= w <= "鿿":
         return "kanji"
     return "vocab"
+
+
+SENT_TODO = "…"   # câu chưa dịch khi dịch từng câu (giữ đúng số dòng để còn ghép cặp)
+_SENT_RE = re.compile(r"[^。！？!?]*[。！？!?]+[」』）)”\"]*|[^。！？!?]+$")
+
+
+def split_sentences(para):
+    """Tách câu tiếng Nhật trong một đoạn (kết thúc bằng 。！？!? kèm dấu đóng ngoặc); đoạn không có dấu kết thúc là 1 câu."""
+    return [x.strip() for x in _SENT_RE.findall(str(para or "")) if x.strip()]
+
+
+def pair_info(jp, vi):
+    """Mức ghép cặp bản dịch: 'para' = mỗi dòng dịch ↔ một đoạn; 'sent' = mỗi dòng dịch ↔ một câu; 'none' = chưa ghép được.
+    Trả về dict {level, P (đoạn), V (dòng dịch), S (câu theo từng đoạn)} — giống bản web (pairInfo)."""
+    P, V = split_paras(jp), split_paras(vi)
+    S = [split_sentences(x) for x in P]
+    n = sum(len(x) for x in S)
+    level = "none" if not V else "para" if len(V) == len(P) else "sent" if len(V) == n else "none"
+    return {"level": level, "P": P, "V": V, "S": S}

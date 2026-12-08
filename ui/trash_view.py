@@ -31,7 +31,7 @@ class TrashView(ctk.CTkToplevel):
         super().__init__(master)
         self._card_service = card_service
         self.on_restore = on_restore
-        self.title("🗑️  Thùng rác")
+        self.title("Thùng rác")
         self.geometry("800x500")
         self.resizable(True, True)
         self.grab_set()
@@ -52,7 +52,7 @@ class TrashView(ctk.CTkToplevel):
         top.grid_propagate(False)
         top.grid_columnconfigure(0, weight=1)
 
-        ctk.CTkLabel(top, text="🗑️  Thùng rác — Thẻ đã xóa",
+        ctk.CTkLabel(top, text="Thùng rác — Thẻ đã xóa",
                      font=ctk.CTkFont(size=13, weight="bold"),
                      anchor="w").grid(row=0, column=0, padx=14, pady=12, sticky="w")
 
@@ -60,7 +60,7 @@ class TrashView(ctk.CTkToplevel):
         ctk.CTkButton(top, text="↩️  Khôi phục đã chọn",
                       command=self._restore_selected, **btn_cfg
                       ).grid(row=0, column=1, padx=4, pady=9)
-        ctk.CTkButton(top, text="🗑️  Xóa vĩnh viễn đã chọn",
+        ctk.CTkButton(top, text="Xóa vĩnh viễn đã chọn",
                       fg_color="#c0392b", hover_color="#922b21", text_color="white",
                       command=self._hard_delete_selected, **btn_cfg
                       ).grid(row=0, column=2, padx=4, pady=9)

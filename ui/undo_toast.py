@@ -1,5 +1,5 @@
 """
-undo_toast.py — reusable "🗑️ Đã xóa X — [↩ Hoàn tác]" toast notification.
+undo_toast.py — reusable "Đã xóa X — [↩ Hoàn tác]" toast notification.
 
 Extracted from ui/table_view.py. Self-contained: owns its own placement,
 auto-dismiss timer, and undo button; the parent just supplies a message
@@ -14,7 +14,7 @@ class UndoToast(ctk.CTkFrame):
     "↩ Hoàn tác" (undo) button and a 5-second auto-dismiss timer.
 
     Usage:
-        UndoToast.show(self, message=f"🗑️ Đã chuyển «{card['character']}» vào thùng rác",
+        UndoToast.show(self, message=f"Đã chuyển «{card['character']}» vào thùng rác",
                         on_undo=lambda: restore_card(card['id']))
     """
 

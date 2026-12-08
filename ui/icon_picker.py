@@ -8,7 +8,7 @@ import customtkinter as ctk
 
 from constants import ICON_GROUPS
 
-QUICK = ["📁", "📚", "🌸", "🎌", "⭐", "🔥", "💎", "🎯"]
+QUICK = ["📚", "🌸", "🎌", "⭐", "🔥"]
 _FONT = ("Segoe UI Emoji", 20)
 
 
@@ -76,7 +76,7 @@ class IconPickerField(ctk.CTkFrame):
         self._refresh()
 
     def _refresh(self):
-        self._btn.configure(text=f"{self.var.get() or '📁'}  Thêm icon…")
+        self._btn.configure(text=f"{self.var.get() or '＋'}  Chọn icon…")
 
     def _set(self, icon):
         self.var.set(icon)

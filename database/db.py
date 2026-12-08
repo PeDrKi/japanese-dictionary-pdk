@@ -3,7 +3,8 @@ import sqlite3
 import os
 from datetime import datetime
 
-DB_PATH = os.path.join(os.path.dirname(__file__), "japanese.db")
+from app_paths import db_path as _db_path
+DB_PATH = _db_path()
 
 # Tách riêng để dùng lại được: sau khi migration UUIDv7 rebuild các bảng
 # (rename→create→copy→drop), toàn bộ index cũ bị mất theo bảng gốc bị
@@ -275,10 +276,10 @@ def init_db(seed_sample_data: bool = False, db_path: str | None = None):
 
 
 # Bảng tham gia đồng bộ đám mây (infrastructure/cloud_sync.py) và cách theo dõi thay đổi
-_SYNC_TABLES      = ("cards", "decks", "radicals", "deck_categories",
+_SYNC_TABLES      = ("vaults", "card_groups", "cards", "decks", "radicals", "deck_categories",
                      "deck_cards", "radical_cards", "user_decompositions",
                      "grammar_points", "translations", "conj_forms", "conj_verbs", "conj_cells")
-_SYNC_TOMBSTONES  = ("cards", "decks", "radicals", "deck_categories",
+_SYNC_TOMBSTONES  = ("vaults", "card_groups", "cards", "decks", "radicals", "deck_categories",
                      "grammar_points", "translations", "conj_forms", "conj_verbs")   # có thể bị xóa cứng
 
 
@@ -335,6 +336,10 @@ def _ensure_sync_schema(cur):
 def _ensure_material_tables(cur):
     """Ngữ pháp, Chia động từ, Bản dịch — cùng cấu trúc với bảng cùng tên trên Supabase (schema.sql bản 10–12)."""
     cur.executescript("""
+        CREATE TABLE IF NOT EXISTS vaults (
+            id TEXT PRIMARY KEY, name TEXT NOT NULL, icon TEXT, sort_order INTEGER NOT NULL DEFAULT 0,
+            created_at DATETIME DEFAULT (datetime('now','localtime')), updated_at DATETIME DEFAULT (datetime('now','localtime')),
+            server_version INTEGER, base_json TEXT, dirty INTEGER NOT NULL DEFAULT 1);
         CREATE TABLE IF NOT EXISTS grammar_points (
             id TEXT PRIMARY KEY, title TEXT NOT NULL, meaning_vi TEXT NOT NULL DEFAULT '',
             structure TEXT, explanation TEXT, examples TEXT, jlpt_level TEXT,
@@ -361,6 +366,39 @@ def _ensure_material_tables(cur):
         CREATE INDEX IF NOT EXISTS idx_conj_cells_form ON conj_cells(form_id);
         CREATE INDEX IF NOT EXISTS idx_translations_created ON translations(created_at DESC);
     """)
+    # Kho thẻ (schema bản 13): thẻ nằm trong kho bị ẩn khỏi mọi nơi, giữ nguyên bộ thẻ + tiến độ SRS
+    try:
+        cur.execute("ALTER TABLE cards ADD COLUMN vault_id TEXT REFERENCES vaults(id) ON DELETE SET NULL")
+    except Exception:
+        pass  # đã có cột
+    cur.execute("CREATE INDEX IF NOT EXISTS idx_cards_vault ON cards(vault_id) WHERE vault_id IS NOT NULL")
+    # schema bản 14: cất cả bộ thẻ vào kho (bộ thẻ biến khỏi danh sách bộ thẻ)
+    try:
+        cur.execute("ALTER TABLE decks ADD COLUMN vault_id TEXT REFERENCES vaults(id) ON DELETE SET NULL")
+    except Exception:
+        pass
+    cur.execute("CREATE INDEX IF NOT EXISTS idx_decks_vault ON decks(vault_id) WHERE vault_id IS NOT NULL")
+    # schema bản 15: thẻ "tên riêng" (name_kind) + nhiều nghĩa / từ loại (senses = chuỗi JSON các nghĩa phụ)
+    for ddl in ("ALTER TABLE cards ADD COLUMN name_kind TEXT", "ALTER TABLE cards ADD COLUMN senses TEXT"):
+        try:
+            cur.execute(ddl)
+        except Exception:
+            pass  # đã có cột
+    cur.execute("CREATE INDEX IF NOT EXISTS idx_cards_name_kind ON cards(name_kind) WHERE name_kind IS NOT NULL")
+    # schema bản 16: nhóm "từ riêng" tự tạo (card_groups) + giá trị các trường riêng của nhóm (cards.extra, chuỗi JSON)
+    cur.execute("""CREATE TABLE IF NOT EXISTS card_groups (
+        id TEXT PRIMARY KEY, name TEXT NOT NULL, color TEXT NOT NULL DEFAULT '#8E7CC3', builtin TEXT,
+        fields TEXT NOT NULL DEFAULT '[]', sort_order INTEGER NOT NULL DEFAULT 0,
+        created_at DATETIME DEFAULT (datetime('now','localtime')), updated_at DATETIME DEFAULT (datetime('now','localtime')),
+        server_version INTEGER, base_json TEXT, dirty INTEGER NOT NULL DEFAULT 1)""")
+    try:
+        cur.execute("ALTER TABLE card_groups ADD COLUMN hidden INTEGER NOT NULL DEFAULT 0")   # nhóm có sẵn đã xóa
+    except Exception:
+        pass  # đã có cột
+    try:
+        cur.execute("ALTER TABLE cards ADD COLUMN extra TEXT")
+    except Exception:
+        pass  # đã có cột
 
 
 def _ensure_study_count(cur):

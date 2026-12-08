@@ -8,6 +8,9 @@ from tkinter import ttk, messagebox, filedialog
 from database.models import DBError
 from infrastructure.csv_handler import export_csv, import_csv, get_csv_template_path
 from infrastructure.anki_export import export_apkg
+from domain.compound import compounds_of
+from domain.senses import parse_senses
+from domain.groups import name_kind_label, name_kind_color
 from ui.card_form import CardForm
 from ui.quick_add_dialog import QuickAddDialog
 from ui.card_detail import CardDetail
@@ -32,8 +35,8 @@ COLUMNS = [
     ("stt",           "STT",       44,  False),
     ("type",         "Loại",      45,  True),
     ("character",    "Ký tự",     90,  True),
-    ("reading_on",   "On-yomi",   64,  True),
     ("reading_kun",  "Kun-yomi",  64,  True),
+    ("reading_on",   "On-yomi",   64,  True),
     ("reading_kana", "Kana",      90,  True),
     ("reading_hanviet", "Hán Việt", 100, True),
     ("romaji",       "Romaji",    100, True),
@@ -48,11 +51,13 @@ COLUMNS = [
 
 
 class TableView(ctk.CTkFrame):
-    def __init__(self, master, card_service, deck_service, decomposition_service=None, **kwargs):
+    def __init__(self, master, card_service, deck_service, decomposition_service=None, on_to_conj=None, on_publish=None, **kwargs):
         super().__init__(master, corner_radius=0, **kwargs)
         self._card_service          = card_service
         self._deck_service          = deck_service
         self._decomposition_service = decomposition_service
+        self._on_publish = on_publish
+        self._on_to_conj = on_to_conj    # callback(list id thẻ) → mở hộp thoại thêm vào Chia động từ
         self._filter        = ("all", None)
         self._cards         = []
         self._sort_col      = None
@@ -101,6 +106,7 @@ class TableView(ctk.CTkFrame):
         self.tree = ttk.Treeview(tree_frame, columns=col_ids,
                                   show="headings", selectmode="extended",
                                   style="JP.Treeview")
+        self._apply_style()      # tree đã có → áp màu dòng chẵn/lẻ, yêu thích, tên riêng ngay từ đầu (trước đây chỉ có sau khi đổi giao diện)
 
         # Restore or set default column widths (clamped — a corrupted/edited
         # settings.json shouldn't be able to produce an unusable table)
@@ -143,10 +149,15 @@ class TableView(ctk.CTkFrame):
 
         # Context menu
         self._menu = tk.Menu(self, tearoff=0)
-        self._menu.add_command(label="✏️  Sửa",              command=self._edit_selected)
+        self._menu.add_command(label="Sửa",              command=self._edit_selected)
         self._menu.add_command(label="⭐  Toggle yêu thích", command=self._toggle_fav)
+        if self._on_to_conj:
+            self._menu.add_command(label="活  Thêm vào Chia động từ", command=lambda: self._on_to_conj(self._bulk_selected_ids()))
+        from ui import vault_ui
+        if vault_ui.enabled():
+            self._menu.add_command(label="Cất vào kho", command=self._stash_selected)
         self._menu.add_separator()
-        self._menu.add_command(label="🗑️  Xóa",              command=self._delete_selected)
+        self._menu.add_command(label="Xóa",              command=self._delete_selected)
 
         # ── Detail panel (row 2, column 1) ──
         self._detail = CardDetail(
@@ -156,6 +167,9 @@ class TableView(ctk.CTkFrame):
             on_edit        = self._edit_card,
             on_delete      = self._delete_card,
             on_toggle_fav  = self._toggle_fav_card,
+            compound_provider = lambda ch: compounds_of(self._card_service.list_cards(search=ch), ch),
+            on_compound    = self._open_compound,
+            on_to_conj     = (lambda cid: self._on_to_conj([cid])) if self._on_to_conj else None,
             fg_color       = ("gray93","gray17"),
         )
         if self._detail_visible:
@@ -177,7 +191,8 @@ class TableView(ctk.CTkFrame):
 
         # ── Bulk bar (row 5, hidden until multi-select) ──
         self._bulk_bar = BulkBar(self, self._card_service, self._deck_service,
-                                  on_done=lambda: (self.load_cards(), self._notify_sidebar()))
+                                  on_done=lambda: (self.load_cards(), self._notify_sidebar()),
+                                  on_to_conj=self._on_to_conj, on_publish=self._on_publish)
         self._bulk_bar.set_ids_fn(self._bulk_selected_ids)
 
     def _apply_style(self):
@@ -201,6 +216,7 @@ class TableView(ctk.CTkFrame):
             self.tree.tag_configure("odd",  background=bg)
             self.tree.tag_configure("even", background=even)
             self.tree.tag_configure("fav",  foreground="#F0B429")
+            self._nk_tags_done = set()   # màu nhóm cấu hình lười khi nạp thẻ (nhóm tự tạo, đổi màu)
 
     # ── Filter / Search ───────────────────────────────────────────────────────
 
@@ -261,6 +277,7 @@ class TableView(ctk.CTkFrame):
             type_filter   = effective_type,
             favorite_only = fav_only,
             deck_id       = val if kind == "deck" else None,
+            name_kind_filter = tb.adv_name_kind,
         )
 
         needs_post = ex_filter != "Tất cả" or bool(source_q)
@@ -305,17 +322,22 @@ class TableView(ctk.CTkFrame):
             tags = ("even",) if i % 2 == 0 else ("odd",)
             if c.get("is_favorite"):
                 tags = tags + ("fav",)
+            nk = c.get("name_kind")
+            if name_kind_label(nk):
+                self.tree.tag_configure("nk_" + nk, foreground=name_kind_color(nk), font=("Segoe UI", 11, "bold"))   # tên riêng: cả dòng tô màu theo nhóm
+                tags = tags + ("nk_" + nk,)
+            extra = len(parse_senses(c.get("senses")))
             t = c["type"]
             insert("", "end", iid=str(c["id"]), tags=tags, values=(
                 stt_start + i,
                 tlabels.get(t, t),
                 c["character"],
-                c.get("reading_on")   or "",
                 c.get("reading_kun")  or "",
+                c.get("reading_on")   or "",
                 c.get("reading_kana") or "",
                 c.get("reading_hanviet") or "",
                 c.get("romaji")       or "",
-                c.get("meaning_vi")   or "",
+                (f"[{name_kind_label(nk)}] " if name_kind_label(nk) else "") + (c.get("meaning_vi") or "") + (f"  (+{extra} nghĩa)" if extra else ""),
                 c.get("jlpt_level")   or "",
                 POS_SHORT.get(c.get("pos"), ""),
                 c.get("status")       or "",
@@ -357,6 +379,16 @@ class TableView(ctk.CTkFrame):
         cid = sel[0]  # id là chuỗi UUIDv7, không còn ép về int
         return next((c for c in self._cards if c["id"] == cid), None)
 
+    def _stash_selected(self):
+        from ui import vault_ui
+        ids = self._bulk_selected_ids()
+        if ids and vault_ui.stash_cards(self, ids):
+            root = self.winfo_toplevel()
+            if hasattr(root, "vault"):
+                root.vault.refresh()
+            self.load_cards()
+            self._notify_sidebar()
+
     def _bulk_selected_ids(self):
         return list(self.tree.selection())
 
@@ -371,6 +403,11 @@ class TableView(ctk.CTkFrame):
             except DBError as e:
                 messagebox.showerror("Lỗi", str(e))
         CardForm(self, self._card_service, on_save=save)
+
+    def _open_compound(self, first=""):
+        from ui.compound_dialog import CompoundDialog
+        CompoundDialog(self, self._card_service, first=first,
+                       on_done=lambda: (self.load_cards(), self._notify_sidebar()))
 
     def _open_quick_add(self):
         QuickAddDialog(self, self._card_service,
@@ -428,7 +465,7 @@ class TableView(ctk.CTkFrame):
 
     # ── Cột hiển thị ──────────────────────────────────────────────────────────
     # Thứ tự hiển thị: cột quan trọng (ký tự → cách đọc → nghĩa → từ loại → JLPT) nằm đầu.
-    _DISPLAY_ORDER = ["stt", "type", "character", "reading_kana", "reading_on", "reading_kun", "meaning_vi", "pos",
+    _DISPLAY_ORDER = ["stt", "type", "character", "reading_kana", "reading_kun", "reading_on", "meaning_vi", "pos",
                       "jlpt_level", "status", "is_favorite", "reading_hanviet", "romaji", "source", "created_at"]
     _DEFAULT_HIDDEN = {"stt", "reading_hanviet", "romaji", "source", "created_at"}
 
@@ -467,7 +504,8 @@ class TableView(ctk.CTkFrame):
             return self._heading_menu(event)
         iid = self.tree.identify_row(event.y)
         if iid:
-            self.tree.selection_set(iid)
+            if iid not in self.tree.selection():     # chuột phải trong vùng đang chọn nhiều → giữ nguyên lựa chọn
+                self.tree.selection_set(iid)
             self._menu.tk_popup(event.x_root, event.y_root)
 
     # ── Sorting ───────────────────────────────────────────────────────────────
@@ -526,6 +564,21 @@ class TableView(ctk.CTkFrame):
             if not messagebox.askyesno("Có lỗi",
                     f"{len(errors)} dòng lỗi:\n{msg}\n\nVẫn import {len(rows)} dòng hợp lệ?"):
                 return
+        dup, in_vault = 0, {}
+        for row in rows:
+            try:
+                d = self._card_service.check_duplicates(row.get("character", ""), row.get("type", "vocab"))
+            except Exception:
+                d = []
+            if d:
+                dup += 1
+                vn = next((x.get("vault_name") for x in d if x.get("vault_name")), None)
+                if vn:
+                    in_vault[vn] = in_vault.get(vn, 0) + 1
+        if dup:
+            extra = ("\n\nTrong đó đang nằm trong kho: " + ", ".join(f"{k} ({v})" for k, v in in_vault.items())) if in_vault else ""
+            if not messagebox.askyesno("Có thẻ trùng", f"{dup}/{len(rows)} dòng trùng với thẻ đã có (cùng chữ + loại).{extra}\n\nVẫn import tất cả?"):
+                return
         for row in rows:
             self._card_service.add(row)
         self.load_cards()
@@ -556,7 +609,7 @@ class TableView(ctk.CTkFrame):
     def _show_undo_toast(self, card: dict):
         UndoToast.show(
             self,
-            message=f"🗑️  Đã chuyển «{card['character']}» vào thùng rác",
+            message=f"Đã chuyển «{card['character']}» vào thùng rác",
             on_undo=lambda cid=card["id"]: self._undo_delete(cid)
         )
 

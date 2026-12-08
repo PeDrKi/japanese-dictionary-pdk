@@ -114,12 +114,29 @@ def normalize_pos(value):
     return _POS_ALIAS.get(s)
 
 
+def _norm_name_kind(v):
+    from domain.senses import normalize_name_kind
+    return normalize_name_kind(v)
+
+
+def _dump_extra(v):
+    from domain.groups import dump_extra
+    return dump_extra(v)
+
+
+def _dump_senses(v):
+    """Danh sách nghĩa phụ (hoặc chuỗi JSON) → chuỗi JSON chuẩn hóa / None."""
+    from domain.senses import dump_senses, parse_senses
+    return dump_senses(parse_senses(v) if isinstance(v, str) else v)
+
+
 def build_card_data(*, card_type, character, meaning_vi,
                      reading_on=None, reading_kun=None, reading_kana=None,
                      reading_hanviet=None,
                      romaji="", meaning_en="", example_jp="", example_vi="",
                      jlpt_level="", status="new", is_favorite=False,
                      source="", notes="", stroke_count=None, pos=None,
+                     name_kind=None, senses=None, extra=None,
                      audio_path=None, image_path=None) -> dict:
     """
     Build the exact dict shape expected by database.models.add_card() /
@@ -162,6 +179,9 @@ def build_card_data(*, card_type, character, meaning_vi,
         "source":       t((source or "").strip(), MAX_SOURCE_LEN) or None,
         "notes":        t((notes or "").strip(), MAX_NOTES_LEN) or None,
         "pos":          normalize_pos(pos),
+        "name_kind":    _norm_name_kind(name_kind),
+        "senses":       _dump_senses(senses),
+        "extra":        _dump_extra(extra),
         "audio_path":   audio_path,
         "image_path":   image_path,
     }

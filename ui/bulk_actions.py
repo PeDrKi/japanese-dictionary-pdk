@@ -21,13 +21,15 @@ class BulkBar(ctk.CTkFrame):
     Communicates back to TableView via on_done callback.
     """
 
-    def __init__(self, master, card_service, deck_service, on_done, **kwargs):
+    def __init__(self, master, card_service, deck_service, on_done, on_to_conj=None, on_publish=None, **kwargs):
         super().__init__(master, fg_color=("#1e3a5f", "#1e3a5f"),
                          corner_radius=0, height=46, **kwargs)
         self.grid_propagate(False)
         self._card_service = card_service
         self._deck_service  = deck_service
         self._on_done    = on_done
+        self._on_to_conj = on_to_conj
+        self._on_publish = on_publish     # callable(list id thẻ) → đăng các thẻ đã chọn lên cộng đồng
         self._get_ids_fn = None
         self._build()
 
@@ -52,7 +54,7 @@ class BulkBar(ctk.CTkFrame):
         ctk.CTkButton(self, text="✅ Known",
                       command=lambda: self._set_status(STATUS_KNOWN), **bkb
                       ).grid(row=0, column=1, padx=4, pady=8)
-        ctk.CTkButton(self, text="📖 Learning",
+        ctk.CTkButton(self, text="Learning",
                       command=lambda: self._set_status(STATUS_LEARNING), **bkb
                       ).grid(row=0, column=2, padx=4, pady=8)
         ctk.CTkButton(self, text="🆕 New",
@@ -61,14 +63,26 @@ class BulkBar(ctk.CTkFrame):
         ctk.CTkButton(self, text="⭐ Yêu thích",
                       command=self._toggle_fav, **bkb
                       ).grid(row=0, column=4, padx=4, pady=8)
-        ctk.CTkButton(self, text="📁 Thêm vào Deck",
+        ctk.CTkButton(self, text="Thêm vào Deck",
                       command=self._open_add_to_deck, **bkb
                       ).grid(row=0, column=5, padx=4, pady=8)
-        ctk.CTkButton(self, text="🗑️ Xóa",
+        if self._on_to_conj:
+            ctk.CTkButton(self, text="活 Chia ĐT",
+                          command=lambda: self._on_to_conj(self._get_ids()), **bkb
+                          ).grid(row=0, column=6, padx=4, pady=8)
+        from ui import vault_ui
+        if vault_ui.enabled():
+            ctk.CTkButton(self, text="Kho", command=self._stash, **bkb
+                          ).grid(row=0, column=7, padx=4, pady=8)
+        if self._on_publish:
+            ctk.CTkButton(self, text="🌐 Đăng",
+                          command=lambda: self._on_publish(self._get_ids()), **bkb
+                          ).grid(row=0, column=9, padx=4, pady=8)
+        ctk.CTkButton(self, text="Xóa",
                       command=self._delete,
                       fg_color="#c0392b", text_color="white",
                       hover_color="#922b21", height=30, corner_radius=6
-                      ).grid(row=0, column=6, padx=(4, 14), pady=8)
+                      ).grid(row=0, column=8, padx=(4, 14), pady=8)
 
     def update_count(self, n: int):
         self._lbl.configure(text=f"✓  {n} thẻ đã chọn")
@@ -85,6 +99,15 @@ class BulkBar(ctk.CTkFrame):
             self._on_done()
         except DBError as e:
             messagebox.showerror("Lỗi", str(e))
+
+    def _stash(self):
+        from ui import vault_ui
+        ids = self._get_ids()
+        if ids and vault_ui.stash_cards(self, ids):
+            root = self.winfo_toplevel()
+            if hasattr(root, "vault"):
+                root.vault.refresh()
+            self._on_done()
 
     def _toggle_fav(self):
         ids = self._get_ids()
@@ -109,7 +132,7 @@ class BulkBar(ctk.CTkFrame):
         if not decks:
             messagebox.showinfo(
                 "Chưa có Deck",
-                "Bạn chưa tạo Deck nào.\nHãy tạo 1 Deck ở sidebar (nút ＋ cạnh '📁 BỘ THẺ') trước.")
+                "Bạn chưa tạo Deck nào.\nHãy tạo 1 Deck ở sidebar (nút ＋ cạnh 'BỘ THẺ') trước.")
             return
         AddToDeckDialog(self, decks, ids, on_done=self._on_add_to_deck_done)
 
@@ -146,7 +169,7 @@ class AddToDeckDialog(ctk.CTkToplevel):
         self._card_ids = card_ids
         self._on_done  = on_done
 
-        self.title("📁  Thêm vào Deck")
+        self.title("Thêm vào Deck")
         self.geometry("340x360")
         self.resizable(False, False)
         self.grab_set(); self.lift(); self.focus_force()
@@ -163,7 +186,7 @@ class AddToDeckDialog(ctk.CTkToplevel):
         self._deck_var = ctk.IntVar(value=self._decks[0]["id"])
         for d in self._decks:
             ctk.CTkRadioButton(
-                scroll, text=f"{d.get('icon') or '📁'}  {d['name']} ({d.get('card_count', 0)} thẻ)",
+                scroll, text=f"{(d.get('icon') + '  ') if d.get('icon') else ''}{d['name']} ({d.get('card_count', 0)} thẻ)",
                 variable=self._deck_var, value=d["id"]
             ).pack(anchor="w", padx=8, pady=6)
 

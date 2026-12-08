@@ -1,4 +1,4 @@
-"""shortcuts_dialog.py — hộp thoại "⌨ Phím tắt" (F1): liệt kê toàn bộ phím tắt của ứng dụng."""
+"""shortcuts_dialog.py — hộp thoại "Phím tắt" (F1): liệt kê toàn bộ phím tắt của ứng dụng."""
 import customtkinter as ctk
 from constants import KB_ESCAPE, SHORTCUT_HELP
 
@@ -7,7 +7,7 @@ class ShortcutsDialog(ctk.CTkToplevel):
 
     def __init__(self, master):
         super().__init__(master)
-        self.title("⌨  Phím tắt")
+        self.title("Phím tắt")
         self.geometry("460x560")
         self.minsize(380, 360)
         self.lift(); self.focus_force()

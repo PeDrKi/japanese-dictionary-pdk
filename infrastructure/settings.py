@@ -10,8 +10,8 @@ import logging
 import threading
 
 logger   = logging.getLogger(__name__)
-_SETTINGS_PATH = os.path.join(os.path.dirname(__file__), "..", "settings.json")
-_SETTINGS_PATH = os.path.normpath(_SETTINGS_PATH)
+from app_paths import settings_path as _settings_path
+_SETTINGS_PATH = _settings_path()
 
 _DEFAULTS = {
     "theme":        "dark",

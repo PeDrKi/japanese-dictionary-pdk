@@ -3,6 +3,8 @@ infrastructure/csv_handler.py — CSV import/export for cards.
 Moved from utils/ (Stage: utils/ cleanup) since this does real file I/O.
 """
 import csv, os
+from domain.groups import dump_extra
+from domain.senses import dump_senses, normalize_name_kind, parse_senses
 from domain.validators import normalize_multi_reading, truncate, normalize_pos
 from constants import (
     MAX_CHARACTER_LEN, MAX_READING_LEN, MAX_MEANING_LEN,
@@ -17,7 +19,7 @@ def _norm_status(v):
 
 FIELDS = ["type","character","reading_on","reading_kun","reading_kana","reading_hanviet",
           "romaji","meaning_vi","meaning_en","example_jp","example_vi",
-          "stroke_count","jlpt_level","status","is_favorite","source","notes","pos"]
+          "stroke_count","jlpt_level","status","is_favorite","source","notes","pos","name_kind","senses","extra"]
 
 
 def export_csv(cards, filepath):
@@ -71,6 +73,9 @@ def import_csv(filepath):
                     "source":       truncate(_s(row, "source"), MAX_SOURCE_LEN) or None,
                     "notes":        truncate(_s(row, "notes"), MAX_NOTES_LEN) or None,
                     "pos":          normalize_pos(_s(row, "pos")),
+                    "name_kind":    normalize_name_kind(_s(row, "name_kind")),
+                    "senses":       dump_senses(parse_senses(_s(row, "senses"))),
+                    "extra":        dump_extra(_s(row, "extra")),
                     "audio_path": None, "image_path": None,
                 })
             except Exception as e:
@@ -87,7 +92,7 @@ def get_csv_template_path(folder):
                     "reading_kun":"あめ、あま","reading_kana":"","reading_hanviet":"vũ","romaji":"ame",
                     "meaning_vi":"mưa","meaning_en":"rain","example_jp":"雨が降る",
                     "example_vi":"Trời mưa","stroke_count":"8","jlpt_level":"N5",
-                    "status":"new","is_favorite":"0","source":"Minna no Nihongo","notes":"","pos":""})
+                    "status":"new","is_favorite":"0","source":"Minna no Nihongo","notes":"","pos":"","name_kind":"","senses":"","extra":""})
     return path
 
 

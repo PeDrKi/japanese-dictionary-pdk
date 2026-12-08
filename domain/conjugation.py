@@ -65,6 +65,42 @@ def dict_to_masu(dict_form, grp):
     return None
 
 
+_E_ROW = "いきぎしじちぢにひびぴみりえけげせぜてでねへべぺめれ"
+_GRP1_RU = {"かえる", "きる", "はいる", "はしる", "しる", "いる", "へる", "すべる", "かぎる", "ける", "にぎる", "まいる",
+            "ちる", "しゃべる", "ねる", "いじる", "あせる", "なじる", "のぞく"}
+
+
+def guess_verb_group(dict_form, reading=""):
+    """Đoán nhóm động từ (1/2/3) từ thể từ điển + cách đọc; 0 nếu không giống động từ. Chỉ là gợi ý."""
+    import re
+    d = (dict_form or "").strip()
+    kana = (reading or "").strip()
+    if not d:
+        return 0
+    if re.search(r"(する|くる|来る)$", d):
+        return 3
+    if d[-1] != "る":
+        return 1 if d[-1] in "うくぐすつぬぶむ" else 0
+    rd = d if re.fullmatch(r"[\u3040-\u309f]+", d) else kana
+    if not rd or not rd.endswith("る") or len(rd) < 2:
+        return 1 if rd else 0
+    if rd in _GRP1_RU or any(len(x) > 2 and rd.endswith(x) for x in _GRP1_RU):
+        return 1
+    return 2 if rd[-2] in _E_ROW else 1
+
+
+def verb_from_card(card, force_grp=None):
+    """Thẻ → {'masu','grp','guessed'}; None nếu không phải động từ. Ưu tiên "từ loại" đã đặt trên thẻ."""
+    grp = force_grp or {"verb1": 1, "verb2": 2, "verb3": 3}.get(card.get("pos")) or 0
+    guessed = False
+    if not grp:
+        grp, guessed = guess_verb_group(card.get("character"), card.get("reading_kana")), True
+    if not grp:
+        return None
+    masu = dict_to_masu(card.get("character"), grp) or dict_to_masu(card.get("reading_kana"), grp)
+    return {"masu": masu, "grp": grp, "guessed": guessed and not force_grp} if masu else None
+
+
 def conjugate(masu, grp, kind):
     """Chia từ thể ます + nhóm sang thể `kind`; '' nếu không chia được."""
     masu = (masu or "").strip()

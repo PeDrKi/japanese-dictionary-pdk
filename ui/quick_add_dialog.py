@@ -58,7 +58,7 @@ class QuickAddDialog(ctk.CTkToplevel):
         self._input_box = ctk.CTkTextbox(self, height=160)
         self._input_box.pack(fill="both", expand=False, padx=20, pady=(10, 8))
 
-        ctk.CTkButton(self, text="🔍  Xem trước", command=self._preview
+        ctk.CTkButton(self, text="Xem trước", command=self._preview
                       ).pack(padx=20, anchor="w")
 
         self._preview_label = ctk.CTkLabel(
@@ -102,8 +102,10 @@ class QuickAddDialog(ctk.CTkToplevel):
         dupe_ids = set()
         for r in valid_rows:
             try:
-                if self._card_service.check_duplicates(r["character"], card_type):
+                d = self._card_service.check_duplicates(r["character"], card_type)
+                if d:
                     dupe_ids.add(id(r))
+                    r["_vault"] = next((x.get("vault_name") for x in d if x.get("vault_name")), None)
             except Exception:
                 pass
 
@@ -112,7 +114,7 @@ class QuickAddDialog(ctk.CTkToplevel):
                 text_line = f'✗  "{r["raw"].strip()}"  —  {r["error"]}'
                 color = "#E85D5D"
             elif id(r) in dupe_ids:
-                text_line = f'⚠  {r["character"]}  —  {r["meaning_vi"]}  (đã có thẻ trùng)'
+                text_line = f'⚠  {r["character"]}  —  {r["meaning_vi"]}  (đã có thẻ trùng' + (f' — đang cất trong kho "{r.get("_vault")}"' if r.get('_vault') else '') + ')'
                 color = "#E8A33D"
             else:
                 text_line = f'✓  {r["character"]}  —  {r["meaning_vi"]}'

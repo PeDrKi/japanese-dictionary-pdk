@@ -4,7 +4,7 @@ application/material_service.py — use case cho Ngữ pháp, Bản dịch (kèm
 Giống bản web: ghi từ mới khi đang đọc → cột từ vựng của bài / thẻ từ vựng / ví dụ ngữ pháp; bảng chia động từ tự điền
 theo quy tắc nhưng sửa tay từng ô, thêm / xóa / ẩn / đổi thứ tự cột.
 """
-from domain.conjugation import CONJ_KINDS, CONJ_DEFAULT_KINDS, KIND_INFO, conjugate, dict_to_masu
+from domain.conjugation import CONJ_KINDS, CONJ_DEFAULT_KINDS, KIND_INFO, conjugate, dict_to_masu, verb_from_card
 from domain.notes import (add_example, example_line, fmt_glossary, guess_card_type, parse_glossary,
                           sentence_of, split_paras, GLOSSARY_MAX)
 from domain.repositories import MaterialRepository
@@ -229,6 +229,61 @@ class MaterialService:
             have.add(masu)
             out.append({"card": c, "masu": masu, "grp": grp})
         return out
+
+    def picks_from_cards(self, cards):
+        """Thẻ đã chọn → [{'card','v','exists'}]; v = {'masu','grp','guessed'} hoặc None nếu không phải động từ."""
+        have = {v["masu"] for v in self._r.list_conj_verbs()}
+        out = []
+        for c in cards:
+            v = verb_from_card(c)
+            out.append({"card": c, "v": v, "exists": bool(v and v["masu"] in have)})
+        return out
+
+    # ── Tự thêm động từ của thẻ vừa lưu ──
+    PREF_AUTO_CONJ = "auto_conj"
+
+    @classmethod
+    def auto_conj_enabled(cls):
+        from infrastructure import settings
+        return bool(settings.get(cls.PREF_AUTO_CONJ, False))   # mặc định tắt: thẻ động từ chỉ ở tab Thẻ, chuyển sang Chia động từ khi bạn bấm
+
+    @classmethod
+    def set_auto_conj(cls, on):
+        from infrastructure import settings
+        settings.set(cls.PREF_AUTO_CONJ, bool(on))
+
+    @staticmethod
+    def card_verb_grp(card):
+        """Nhóm động từ (1/2/3) từ từ loại chính, hoặc của một nghĩa phụ (vd. 学: danh từ + động từ nhóm 1); 0 nếu không phải động từ."""
+        from domain.senses import parse_senses
+        m = {"verb1": 1, "verb2": 2, "verb3": 3}
+        g = m.get(card.get("pos"))
+        if g:
+            return g
+        return next((m[x.get("pos")] for x in parse_senses(card.get("senses")) if x.get("pos") in m), 0)
+
+    def auto_add_verbs(self, cards):
+        """Thẻ có từ loại động từ mà chưa có trong bảng Chia động từ → tự thêm + tự điền các thể. Trả số động từ đã thêm."""
+        if not self.auto_conj_enabled():
+            return 0
+        have = {v["masu"] for v in self._r.list_conj_verbs()}
+        items = []
+        for c in cards:
+            if not c or c.get("deleted_at") or c.get("vault_id"):
+                continue
+            grp = self.card_verb_grp(c)
+            if not grp:
+                continue
+            v = verb_from_card(c, grp)
+            if not v or v["masu"] in have:
+                continue
+            have.add(v["masu"])
+            items.append({"masu": v["masu"], "meaning_vi": c.get("meaning_vi"), "grp": grp})
+        if not items:
+            return 0
+        ids = self._r.add_conj_verbs(items)
+        self.fill(verb_ids=ids)
+        return len(ids)
 
     def import_candidates(self, picks):
         ids = self._r.add_conj_verbs([{"masu": p["masu"], "meaning_vi": p["card"].get("meaning_vi"), "grp": p["grp"]} for p in picks])

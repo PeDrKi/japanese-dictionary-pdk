@@ -30,6 +30,7 @@ from domain.validators import truncate, validate_required, build_card_data
 class CardService:
     def __init__(self, cards: CardRepository):
         self._cards = cards
+        self.on_saved = []      # hàm(card_id) gọi sau khi thêm / sửa 1 thẻ (vd. tự thêm động từ vào Chia động từ); lỗi ở hàm không làm hỏng việc lưu
 
     # ── Queries ──────────────────────────────────────────────────────────────
 
@@ -94,11 +95,22 @@ class CardService:
 
     # ── Commands ─────────────────────────────────────────────────────────────
 
+    def _fire_saved(self, card_id):
+        for fn in list(self.on_saved):
+            try:
+                fn(card_id)
+            except Exception:
+                import logging
+                logging.getLogger(__name__).exception("on_saved")
+
     def add(self, data: dict) -> int:
-        return self._cards.add(data)
+        cid = self._cards.add(data)
+        self._fire_saved(cid)
+        return cid
 
     def update(self, card_id: int, data: dict) -> None:
         self._cards.update(card_id, data)
+        self._fire_saved(card_id)
 
     def soft_delete(self, card_id: int):
         return self._cards.soft_delete(card_id)

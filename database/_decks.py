@@ -6,6 +6,7 @@ for the public re-export facade.
 """
 from ._common import get_connection, _db_op
 from infrastructure.id_gen import uuid7
+from domain.natural_sort import natural_key
 
 
 # ── DECK CATEGORIES (danh mục nhóm các bộ thẻ, vd "Sách Kanji" > "Kanji tập 1") ─
@@ -22,7 +23,7 @@ def get_all_categories():
 
 
 @_db_op
-def add_category(name, icon="🗂️"):
+def add_category(name, icon=""):
     conn = get_connection()
     cur  = conn.cursor()
     new_id = uuid7()
@@ -56,19 +57,20 @@ def delete_category(category_id: int):
 def get_all_decks():
     conn = get_connection()
     rows = conn.execute("""
-        SELECT d.*, COUNT(dc.card_id) as card_count,
+        SELECT d.*, COUNT(cc.id) as card_count,
                cat.name as category_name, cat.icon as category_icon
         FROM decks d
         LEFT JOIN deck_cards dc ON d.id = dc.deck_id AND dc.deleted_at IS NULL
+        LEFT JOIN cards cc ON cc.id = dc.card_id AND cc.vault_id IS NULL
         LEFT JOIN deck_categories cat ON d.category_id = cat.id
-        WHERE d.deleted_at IS NULL
+        WHERE d.deleted_at IS NULL AND d.vault_id IS NULL
         GROUP BY d.id ORDER BY cat.sort_order, cat.id, d.created_at
     """).fetchall()
     return [dict(r) for r in rows]
 
 
 @_db_op
-def add_deck(name, description="", color="#4A90D9", icon="📁", category_id=None):
+def add_deck(name, description="", color="#4A90D9", icon="", category_id=None):
     conn = get_connection()
     cur  = conn.cursor()
     new_id = uuid7()
@@ -157,8 +159,8 @@ def get_decks_for_card(card_id: int):
     rows = conn.execute(
         "SELECT d.id, d.name, d.icon FROM decks d "
         "JOIN deck_cards dc ON dc.deck_id = d.id "
-        "WHERE dc.card_id = ? AND d.deleted_at IS NULL AND dc.deleted_at IS NULL "
+        "WHERE dc.card_id = ? AND d.deleted_at IS NULL AND d.vault_id IS NULL AND dc.deleted_at IS NULL "
         "ORDER BY d.name",
         (card_id,)
     ).fetchall()
-    return [dict(r) for r in rows]
+    return sorted((dict(r) for r in rows), key=lambda d: natural_key(d["name"]))

@@ -15,7 +15,7 @@ logger = logging.getLogger(__name__)
 class BackupView(ctk.CTkToplevel):
     def __init__(self, master):
         super().__init__(master)
-        self.title("💾  Sao lưu & Khôi phục")
+        self.title("Sao lưu & Khôi phục")
         self.geometry("540x520")
         self.resizable(False, True)
         self.lift(); self.focus_force()
@@ -33,7 +33,7 @@ class BackupView(ctk.CTkToplevel):
         sec1 = ctk.CTkFrame(self, fg_color=("gray88","gray20"), corner_radius=10)
         sec1.grid(row=0, column=0, sticky="ew", padx=20, pady=(20,8))
 
-        ctk.CTkLabel(sec1, text="💾  Tạo sao lưu",
+        ctk.CTkLabel(sec1, text="Tạo sao lưu",
                      font=ctk.CTkFont(size=13, weight="bold"),
                      anchor="w").pack(fill="x", padx=16, pady=(14,4))
         ctk.CTkLabel(sec1,
@@ -58,7 +58,7 @@ class BackupView(ctk.CTkToplevel):
                       command=self._pick_dir
                       ).grid(row=0, column=1, padx=(8,0))
 
-        ctk.CTkButton(sec1, text="💾  Tạo sao lưu ngay", height=38,
+        ctk.CTkButton(sec1, text="Tạo sao lưu ngay", height=38,
                       command=self._do_backup
                       ).pack(fill="x", padx=16, pady=(0,14))
 
@@ -90,7 +90,7 @@ class BackupView(ctk.CTkToplevel):
         hdr = ctk.CTkFrame(sec3, fg_color="transparent")
         hdr.grid(row=0, column=0, sticky="ew", padx=16, pady=(14,6))
         hdr.grid_columnconfigure(0, weight=1)
-        ctk.CTkLabel(hdr, text="📋  Sao lưu gần đây",
+        ctk.CTkLabel(hdr, text="Sao lưu gần đây",
                      font=ctk.CTkFont(size=13, weight="bold"),
                      anchor="w").grid(row=0, column=0, sticky="w")
         ctk.CTkButton(hdr, text="🔄", width=32, height=28,

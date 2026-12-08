@@ -1,5 +1,5 @@
 """
-ui/radical_view.py — "🧩 Bộ thủ" tab.
+ui/radical_view.py — "Bộ thủ" tab.
 
 Unlike ui/kanji_decomposition_dialog.py (which *explains* a kanji's
 structure from the bundled IDS dataset), radicals here are entirely
@@ -129,7 +129,7 @@ class RadicalView(ctk.CTkFrame):
 
         header = ctk.CTkFrame(left, fg_color="transparent")
         header.grid(row=0, column=0, sticky="ew", padx=12, pady=(14, 2))
-        ctk.CTkLabel(header, text="🧩 Bộ thủ của bạn",
+        ctk.CTkLabel(header, text="Bộ thủ của bạn",
                      font=ctk.CTkFont(size=15, weight="bold")).pack(side="left")
         ctk.CTkButton(header, text="+ Thêm bộ", width=90, height=28,
                       command=self._add_radical).pack(side="right")
@@ -159,7 +159,7 @@ class RadicalView(ctk.CTkFrame):
         ctk.CTkLabel(search_row, text="Tất cả thẻ — kéo vào 1 bộ bên trái để gán:",
                      font=ctk.CTkFont(size=12, weight="bold")).pack(side="left")
         entry = ctk.CTkEntry(search_row, textvariable=self._search_var,
-                             placeholder_text="🔍 Tìm...", width=180)
+                             placeholder_text="Tìm...", width=180)
         entry.pack(side="right")
         self._search_var.trace_add("write", lambda *_: self._on_search_changed())
 
@@ -503,7 +503,7 @@ class RadicalDialog(ctk.CTkToplevel):
             ctk.CTkRadioButton(color_f, text="●", variable=self.color_var,
                                value=c, text_color=c, width=32).pack(side="left", padx=1)
 
-        ctk.CTkButton(self, text="💾  Lưu", command=self._save,
+        ctk.CTkButton(self, text="Lưu", command=self._save,
                       height=38).pack(fill="x", padx=20, pady=(20, 8))
 
     def _save(self):

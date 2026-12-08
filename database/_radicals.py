@@ -19,9 +19,10 @@ from infrastructure.id_gen import uuid7
 def get_all_radicals():
     conn = get_connection()
     rows = conn.execute("""
-        SELECT r.*, COUNT(rc.card_id) as card_count
+        SELECT r.*, COUNT(cc.id) as card_count
         FROM radicals r LEFT JOIN radical_cards rc
             ON rc.radical_id = r.id AND rc.deleted_at IS NULL
+        LEFT JOIN cards cc ON cc.id = rc.card_id AND cc.vault_id IS NULL
         WHERE r.deleted_at IS NULL
         GROUP BY r.id ORDER BY r.sort_order, r.created_at
     """).fetchall()
@@ -117,7 +118,7 @@ def get_cards_for_radical(radical_id: int):
     rows = conn.execute(
         "SELECT c.* FROM cards c "
         "JOIN radical_cards rc ON rc.card_id = c.id "
-        "WHERE rc.radical_id = ? AND c.deleted_at IS NULL AND rc.deleted_at IS NULL "
+        "WHERE rc.radical_id = ? AND c.deleted_at IS NULL AND c.vault_id IS NULL AND rc.deleted_at IS NULL "
         "ORDER BY c.character",
         (radical_id,)
     ).fetchall()

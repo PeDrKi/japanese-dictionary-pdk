@@ -4,6 +4,7 @@ Extracted from table_view.py.
 """
 import customtkinter as ctk
 import tkinter as tk
+from ui.pos_picker import PosPicker
 from constants import (
     CARD_TYPES, CARD_STATUSES, JLPT_LEVELS, CARD_POS, POS_LABELS,
     KB_ESCAPE,
@@ -62,7 +63,7 @@ class Toolbar(ctk.CTkFrame):
             lambda *_: self._on_search(self._search_var.get()))
         self._search_entry = ctk.CTkEntry(
             row0,
-            placeholder_text="🔍  Tìm ký tự, nghĩa, romaji...",
+            placeholder_text="Tìm ký tự, nghĩa, romaji...",
             textvariable=self._search_var,
             width=190, height=32)
         self._search_entry.pack(side="left", padx=(0, 8))
@@ -77,12 +78,8 @@ class Toolbar(ctk.CTkFrame):
         ).pack(side="left", padx=(0, 6))
 
         # Từ loại
-        self._pos_var = ctk.StringVar(value="Tất cả từ loại")
-        ctk.CTkOptionMenu(
-            row0, values=["Tất cả từ loại"] + [POS_LABELS[k] for k in CARD_POS],
-            variable=self._pos_var, width=135, height=32,
-            command=lambda _: self._on_filter_change()
-        ).pack(side="left", padx=(0, 6))
+        self._pos_picker = PosPicker(row0, mode="filter", on_change=self._on_filter_change)
+        self._pos_picker.pack(side="left", padx=(0, 6))
 
         # Status
         self._status_var = ctk.StringVar(value="Tất cả")
@@ -94,12 +91,12 @@ class Toolbar(ctk.CTkFrame):
 
         # Advanced filter toggle (right side of row 0)
         self._adv_btn = ctk.CTkButton(
-            row0, text="⚙  Lọc nâng cao", width=112, height=32,
+            row0, text="Lọc nâng cao", width=112, height=32,
             corner_radius=6,
             fg_color=("gray75", "gray35"), text_color=("gray10", "gray90"),
             command=self.toggle_advanced_filter)
         self._adv_btn.pack(side="right", padx=(0, 4))
-        Tooltip(self._adv_btn, "Lọc theo: loại ký tự, yêu thích, ví dụ, nguồn")
+        Tooltip(self._adv_btn, "Lọc theo: loại ký tự, yêu thích, ví dụ, nguồn, tên riêng")
 
         # Detail panel toggle
         self._toggle_btn = ctk.CTkButton(
@@ -120,9 +117,9 @@ class Toolbar(ctk.CTkFrame):
         secondary  = dict(fg_color=("gray75","gray35"), text_color=("gray10","gray90"))
 
         actions = [
-            ("➕  Thêm thẻ",    primary,   self._on_add,          "Thêm thẻ mới  (Ctrl+N)"),
+            ("Thêm thẻ",    primary,   self._on_add,          "Thêm thẻ mới  (Ctrl+N)"),
             ("⚡  Nhập nhanh",  secondary, self._on_quick_add,    "Dán nhiều dòng \"chữ - nghĩa\", tạo nhiều thẻ cùng lúc"),
-            ("🗑️  Thùng rác",  secondary, self._on_toggle_trash, "Xem và khôi phục thẻ đã xóa"),
+            ("Thùng rác",  secondary, self._on_toggle_trash, "Xem và khôi phục thẻ đã xóa"),
         ]
 
         for text, style, cmd, tip in actions[:2]:
@@ -131,7 +128,7 @@ class Toolbar(ctk.CTkFrame):
             Tooltip(btn, tip)
 
         # Nhập/xuất gom vào một menu để thanh công cụ không bị tràn khi cửa sổ hẹp
-        self._io_btn = ctk.CTkButton(row1, text="📁  Nhập / Xuất  ▾", command=self._show_io_menu, **bk, **secondary)
+        self._io_btn = ctk.CTkButton(row1, text="Nhập / Xuất  ▾", command=self._show_io_menu, **bk, **secondary)
         self._io_btn.pack(side="left", padx=(0, 6))
         Tooltip(self._io_btn, "Import/Export CSV, xuất sang Anki, tải file CSV mẫu")
 
@@ -146,7 +143,7 @@ class Toolbar(ctk.CTkFrame):
         m.add_command(label="📤  Export ra CSV…",        command=self._on_export)
         m.add_command(label="🎴  Export sang Anki…",     command=self._on_export_anki)
         m.add_separator()
-        m.add_command(label="📋  Tải file CSV mẫu…",     command=self._on_template)
+        m.add_command(label="Tải file CSV mẫu…",     command=self._on_template)
         b = self._io_btn
         try:
             m.tk_popup(b.winfo_rootx(), b.winfo_rooty() + b.winfo_height())
@@ -154,6 +151,14 @@ class Toolbar(ctk.CTkFrame):
             m.grab_release()
 
     # ── Advanced filter panel ─────────────────────────────────────────────────
+
+    _NK_ALL = "Tất cả"
+    _NK_ANY = "Chỉ tên riêng"
+
+    @classmethod
+    def _nk_options(cls):
+        from domain.groups import all_name_groups
+        return [cls._NK_ALL, cls._NK_ANY] + [g["name"] for g in all_name_groups()]
 
     def build_advanced_panel(self, parent):
         """Build advanced filter bar — placed in parent by TableView."""
@@ -194,11 +199,19 @@ class Toolbar(ctk.CTkFrame):
                      placeholder_text="Tìm theo nguồn...",
                      width=150, height=32).grid(row=0, column=7, **pad)
 
+        ctk.CTkLabel(self._adv_bar, text="Tên riêng:", font=ctk.CTkFont(size=11),
+                     text_color=("gray50","gray55")).grid(row=0, column=8, padx=(8,2), pady=10)
+        self._adv_nk = ctk.StringVar(value=self._NK_ALL)
+        self._adv_nk_menu = ctk.CTkOptionMenu(self._adv_bar, values=list(self._nk_options()), variable=self._adv_nk, width=140,
+                          command=lambda _: self._on_filter_change()
+                          )
+        self._adv_nk_menu.grid(row=0, column=9, **pad)
+
         ctk.CTkButton(self._adv_bar, text="✕ Xoá bộ lọc", width=100, height=32,
                       corner_radius=6,
                       fg_color=("gray75","gray35"), text_color=("gray10","gray90"),
                       command=self.reset_advanced
-                      ).grid(row=0, column=8, padx=(4,14), pady=10)
+                      ).grid(row=0, column=10, padx=(4,14), pady=10)
 
         return self._adv_bar
 
@@ -207,12 +220,12 @@ class Toolbar(ctk.CTkFrame):
         if self._adv_visible:
             self._adv_bar.grid(row=1, column=0, columnspan=2, sticky="ew")
             self._adv_btn.configure(
-                text="⚙  Lọc nâng cao ✓",
+                text="Lọc nâng cao ✓",
                 fg_color=("#3B82F6","#2563EB"), text_color="white")
         else:
             self._adv_bar.grid_remove()
             self._adv_btn.configure(
-                text="⚙  Lọc nâng cao",
+                text="Lọc nâng cao",
                 fg_color=("gray75","gray35"), text_color=("gray10","gray90"))
 
     def reset_advanced(self):
@@ -220,6 +233,8 @@ class Toolbar(ctk.CTkFrame):
         self._adv_fav.set("Tất cả")
         self._adv_example.set("Tất cả")
         self._adv_source.set("")
+        if hasattr(self, "_adv_nk"):
+            self._adv_nk.set(self._NK_ALL)
 
     def set_detail_btn_text(self, visible: bool):
         self._toggle_btn.configure(
@@ -238,11 +253,7 @@ class Toolbar(ctk.CTkFrame):
 
     @property
     def pos(self):
-        v = self._pos_var.get()
-        for k, label in POS_LABELS.items():
-            if label == v:
-                return k
-        return None
+        return self._pos_picker.get()      # mã từ loại, hoặc 'verb*' / 'adj*' = mọi loại con
 
     @property
     def status(self):
@@ -260,6 +271,32 @@ class Toolbar(ctk.CTkFrame):
         v = getattr(self, "_adv_fav", None)
         return v.get() == "⭐ Chỉ yêu thích" if v else False
 
+    def show_name_kind(self, key):
+        """Chọn sẵn bộ lọc theo nhóm từ riêng `key` (mở thanh lọc nâng cao nếu cần)."""
+        from domain.groups import name_kind_label
+        v = getattr(self, "_adv_nk", None)
+        if v is not None and name_kind_label(key):
+            v.set(name_kind_label(key))
+            self._on_filter_change()
+
+    def refresh_nk_options(self):
+        """Nạp lại danh sách nhóm trong bộ lọc (sau khi tạo / đổi tên nhóm)."""
+        m = getattr(self, "_adv_nk_menu", None)
+        if m:
+            m.configure(values=list(self._nk_options()))
+
+    @property
+    def adv_name_kind(self):
+        """None = không lọc · '*' = mọi tên riêng · hoặc mã nhóm (surname/given/place/org)."""
+        from domain.groups import all_name_groups
+        v = getattr(self, "_adv_nk", None)
+        val = v.get() if v else self._NK_ALL
+        if val == self._NK_ALL:
+            return None
+        if val == self._NK_ANY:
+            return "*"
+        return next((g["key"] for g in all_name_groups() if g["name"] == val), None)
+
     @property
     def adv_example(self) -> str:
         v = getattr(self, "_adv_example", None)
@@ -272,7 +309,7 @@ class Toolbar(ctk.CTkFrame):
 
     def reset_filters(self):
         self._jlpt_var.set("Tất cả JLPT")
-        self._pos_var.set("Tất cả từ loại")
+        self._pos_picker.reset()
         self._status_var.set("Tất cả")
 
     def focus_search(self):
