@@ -44,7 +44,7 @@ class PosPicker(ctk.CTkFrame):
         self._kid_menu.configure(values=[l for l, _ in self._kid_pairs])
         label = next((l for l, v in self._kid_pairs if v == select), self._kid_pairs[0][0])
         self._kid_var.set(label)
-        if not self._kid_menu.winfo_ismapped():
+        if not self._kid_menu.winfo_manager():
             self._kid_menu.pack(side="left", padx=(6, 0))
 
     def _fire(self):

@@ -70,9 +70,9 @@ def test_pos_picker_two_level(app):
     import customtkinter as ctk
     host = ctk.CTkToplevel(app)
     f = PosPicker(host, mode="form", on_change=lambda: changed.append(1)); f.pack(); app.update()
-    assert f.get() is None and not f._kid_menu.winfo_ismapped()
+    assert f.get() is None and not f._kid_menu.winfo_manager()
     f._par_var.set("Động từ"); f._on_parent("Động từ"); app.update()
-    assert f._kid_menu.winfo_ismapped() and f.get() == "verb"            # mặc định "Chưa rõ nhóm"
+    assert f._kid_menu.winfo_manager() and f.get() == "verb"            # mặc định "Chưa rõ nhóm"
     assert [l for l, _ in f._kid_pairs] == ["Chưa rõ nhóm", "Nhóm 1", "Nhóm 2", "Nhóm 3"]
     f._kid_var.set("Nhóm 2"); assert f.get() == "verb2"
     f._par_var.set("Tính từ"); f._on_parent("Tính từ"); app.update()
@@ -80,10 +80,10 @@ def test_pos_picker_two_level(app):
     assert [l for l, _ in f._kid_pairs] == ["— chọn đuôi —", "Đuôi い", "Đuôi な"]
     f._kid_var.set("Đuôi な"); assert f.get() == "adj_na"
     f._par_var.set("Danh từ"); f._on_parent("Danh từ"); app.update()
-    assert f.get() == "noun" and not f._kid_menu.winfo_ismapped()
+    assert f.get() == "noun" and not f._kid_menu.winfo_manager()
     f.set("verb3"); app.update(); assert f.get() == "verb3" and f._par_var.get() == "Động từ" and f._kid_var.get() == "Nhóm 3"
     f.set("adj_i"); assert f.get() == "adj_i" and f._kid_var.get() == "Đuôi い"
-    f.set(None); assert f.get() is None and not f._kid_menu.winfo_ismapped()
+    f.set(None); assert f.get() is None and not f._kid_menu.winfo_manager()
     assert len(changed) == 3
     f.destroy()
     g = PosPicker(host, mode="filter"); g.pack(); app.update()
