@@ -256,3 +256,60 @@ def test_card_form_name_kind_and_senses(app):
     for w in app.winfo_children():
         if w.winfo_class() == "Toplevel":
             w.destroy()
+
+
+def test_kana_dialog_flow(app, tmp_path, monkeypatch):
+    """Học bảng chữ cái: bảng → học hàng → trắc nghiệm → gõ romaji; tiến độ lưu vào settings và đọc lại được."""
+    from infrastructure import settings
+    from ui.kana_dialog import KanaDialog
+    from domain import kana_study as K
+    monkeypatch.setattr(settings, "_SETTINGS_PATH", str(tmp_path / "s.json"))
+    monkeypatch.setattr(settings, "_cache", {})
+
+    def walk(w):
+        yield w
+        for c in w.winfo_children():
+            yield from walk(c)
+
+    def btn(root, text=None, prefix=None):
+        for x in walk(root):
+            if isinstance(x, ctk.CTkButton):
+                t = x.cget("text")
+                if (text is not None and t == text) or (prefix is not None and t.startswith(prefix)):
+                    return x
+        raise AssertionError(f"không thấy nút {text or prefix!r}")
+
+    def texts(root):
+        return [x.cget("text") for x in walk(root) if isinstance(x, ctk.CTkLabel)]
+
+    d = KanaDialog(app); app.update()
+    assert len(d._cells) == 104
+    d._show_detail(K.BY["を"]); app.update()
+    assert d._det_ro.cget("text") == "wo"
+    d._tab_btns["learn"].invoke(); app.update()
+    btn(d._body, prefix="か き く け こ").invoke(); app.update()
+    while d._sess.cur is not None:
+        btn(d._stage, "Lật thẻ  (Space)").invoke(); app.update()
+        btn(d._stage, "✓ Đã nhớ  (→)").invoke(); app.update()
+    assert "100%" in texts(d._stage) and d._prog["か"] == [1, 0, 1]
+    btn(d._stage, "Trắc nghiệm hàng này").invoke(); app.update()
+    assert d._sess.mode == "pick"
+    while d._sess.cur is not None:
+        it = d._sess.cur
+        btn(d._stage, it.ro).invoke(); app.update()
+        btn(d._stage, "Tiếp ›").invoke(); app.update()
+    btn(d._stage, "Đóng").invoke(); app.update()
+    d._tab_btns["drill"].invoke(); app.update()
+    d._d_vars["mode"].set(K.MODES["type"]); d._d_vars["n"].set("10"); d._drill_changed(); app.update()
+    btn(d._body, "▶  Bắt đầu luyện").invoke(); app.update()
+    it = d._sess.cur
+    d._entry.insert(0, "zzz"); btn(d._stage, "Kiểm tra").invoke(); app.update()
+    assert "Sai" in d._fb.cget("text") and d._prog[it.ch][1] >= 1
+    d._close(); app.update()
+    assert settings.get("kana_progress")["か"] == [1, 0, 1]
+    d2 = KanaDialog(app); app.update()
+    assert d2._prog["か"] == [1, 0, 1] and d2._cfg["tab"] == "drill"
+    d2._close(); app.update()
+    for w in app.winfo_children():
+        if w.winfo_class() == "Toplevel":
+            w.destroy()

@@ -314,7 +314,7 @@ def test_removing_a_card_from_a_deck_survives_a_sync(two_dbs):
 
 def test_id_collision_on_cards_keeps_both_records_instead_of_overwriting(two_dbs):
     """2 thiết bị độc lập tạo 2 thẻ KHÁC NHAU nhưng cùng id (vd sau khi
-    reset_db.py). Kỳ vọng: KHÔNG ghi đè mất 1 bên — cả 2 nội dung đều còn
+    xóa sạch database trên 1 máy). Kỳ vọng: KHÔNG ghi đè mất 1 bên — cả 2 nội dung đều còn
     trong local sau merge (bên collision được thêm là dòng mới)."""
     local_path, remote_path = two_dbs
 

@@ -455,7 +455,7 @@ class SupabaseSync:
     # ── Merge theo id với xóa mềm + phát hiện trùng ID ───────────────────────
     #
     # "Trùng ID" = 2 thiết bị độc lập tạo ra 2 bản ghi KHÁC NHAU nhưng vô
-    # tình được gán cùng 1 id (dễ xảy ra nhất sau khi chạy reset_db.py trên
+    # tình được gán cùng 1 id (dễ xảy ra nhất sau khi xóa sạch database trên
     # 1 máy mà chưa sync các máy còn lại). Nhận diện bằng cách so sánh các
     # cột "bất biến" (immutable_cols — những giá trị đáng lẽ không đổi sau
     # khi tạo, vd created_at) giữa 2 bản ghi cùng id: khác nhau -> chắc

@@ -350,6 +350,10 @@ class App(ctk.CTk):
         put(ctk.CTkButton(navbar, text="Cộng đồng", **{**tab_cfg, "width": 84}, **inactive, command=self._open_community))
         put(ctk.CTkButton(navbar, text="Thi thử", **{**tab_cfg, "width": 70}, **inactive, command=self._open_exams))
 
+        kana_btn = put(ctk.CTkButton(navbar, text="あア", **{**tab_cfg, "width": 48}, **inactive, command=self._open_kana))
+        Tooltip(kana_btn, "Học bảng chữ cái hiragana / katakana: bảng, học theo hàng, thẻ ôn, luyện chọn / gõ romaji.\n"
+                          "Tiến độ chỉ lưu trên máy này.")
+
         self._vk_toggle_btn = put(ctk.CTkButton(
             navbar, text="🈴", **{**tab_cfg, "width": 36}, **inactive,
             command=self._toggle_keyboard
@@ -540,6 +544,10 @@ class App(ctk.CTk):
 
     def _open_match(self):
         MatchLauncher(self, self.card_service, self.deck_service, self.study_service)
+
+    def _open_kana(self):
+        from ui.kana_dialog import KanaDialog
+        KanaDialog(self)
 
     def _open_compound(self):
         from ui.compound_dialog import CompoundDialog
