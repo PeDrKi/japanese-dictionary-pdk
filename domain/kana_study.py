@@ -5,6 +5,7 @@ Dùng chung cách làm với bản web (js/kana.js): cùng bảng chữ, cùng c
 Tiến độ chỉ lưu trên thiết bị này (settings.json) — không đồng bộ Supabase, nên bản web và bản desktop không chia sẻ tiến độ chữ cái.
 
 Tiến độ: dict { "あ": [số lần đúng, số lần sai, chuỗi đúng liên tiếp] }.
+Thời gian nhận diện: dict { "あ": [số lần, tổng ms, nhanh nhất ms] } — chỉ ghi cho câu trả lời đúng (quá 30 giây coi như bỏ dở, không ghi).
 Trạng thái: new (chưa học) · learn (đang học) · hard (hay nhầm: từng sai và chưa đúng liền 2 lần) · known (đúng liền ≥ 3 lần).
 """
 import random
@@ -35,6 +36,8 @@ SCRIPT_LABEL = {"hira": "Hiragana", "kata": "Katakana"}
 # Phạm vi luyện: khóa → (nhãn, các nhóm). "hard" xử lý riêng (chữ đang học + hay nhầm).
 SCOPES = {"basic": ("Cơ bản", ("basic",)), "dak": ("Cơ bản + đục", ("basic", "dak")),
           "yoon": ("Âm ghép", ("yoon",)), "all": ("Tất cả", ("basic", "dak", "yoon"))}
+LIMITS = {0: "Không giới hạn", 3: "3 giây", 5: "5 giây", 10: "10 giây"}    # giới hạn thời gian mỗi chữ khi luyện (giây)
+TIME_MAX_MS = 30000
 MODES = {"pick": "Chữ → chọn romaji", "rpick": "Romaji → chọn chữ", "type": "Chữ → gõ romaji"}
 
 
@@ -124,6 +127,38 @@ def clean_progress(raw) -> dict:
     return out
 
 
+def clean_times(raw) -> dict:
+    out = {}
+    if not isinstance(raw, dict):
+        return out
+    for k, v in raw.items():
+        if k in BY and isinstance(v, (list, tuple)) and len(v) == 3 \
+                and all(isinstance(x, (int, float)) and not isinstance(x, bool) and x == x and 0 <= x < float("inf") for x in v) and v[0] >= 1:
+            out[k] = [int(round(x)) for x in v]
+    return out
+
+
+def record_time(times: dict, ch: str, ms) -> bool:
+    """Ghi thời gian nhận diện một câu đúng. Trả False nếu bị bỏ (không hợp lệ hoặc quá 30 giây)."""
+    if not isinstance(ms, (int, float)) or isinstance(ms, bool) or not (0 <= ms <= TIME_MAX_MS):
+        return False
+    t = times.setdefault(ch, [0, 0, 0])
+    ms = int(round(ms))
+    t[0] += 1
+    t[1] += ms
+    t[2] = min(t[2], ms) if t[2] else ms
+    return True
+
+
+def avg_ms(times: dict, ch: str):
+    t = times.get(ch)
+    return t[1] / t[0] if t and t[0] else None
+
+
+def fmt_sec(ms) -> str:
+    return f"{ms / 1000:.1f} giây"
+
+
 def status(prog: dict, ch: str) -> str:
     p = prog.get(ch)
     if not p:
@@ -199,8 +234,10 @@ def is_correct(it: Item, typed: str) -> bool:
 class Session:
     """Hàng đợi một phiên: trả lời sai thì chữ được xếp lại sau ~3 thẻ (trừ chế độ viết). Mỗi lượt trả lời ghi vào prog."""
 
-    def __init__(self, items, mode: str, prog: dict, ordered: bool = False, rng=random):
+    def __init__(self, items, mode: str, prog: dict, ordered: bool = False, rng=random, times: Optional[dict] = None):
         self.mode, self.prog, self.rng = mode, prog, rng
+        self.times = times if times is not None else {}
+        self.ms: list = []             # (chữ, ms) của các câu đúng có bấm giờ trong phiên này
         its = list(items)
         if not ordered:
             rng.shuffle(its)
@@ -223,12 +260,21 @@ class Session:
         self.cur = self.q.pop(0) if self.q else None
         return self.cur
 
-    def answer(self, ok: bool) -> None:
+    @property
+    def avg_time(self):
+        return sum(m for _, m in self.ms) / len(self.ms) if self.ms else None
+
+    def slowest(self, n: int = 3) -> list:
+        return sorted(self.ms, key=lambda x: -x[1])[:n]
+
+    def answer(self, ok: bool, ms=None) -> None:
         it = self.cur
         if it is None:
             return
         record(self.prog, it.ch, ok)
         if ok:
+            if ms is not None and record_time(self.times, it.ch, ms):
+                self.ms.append((it.ch, int(round(ms))))
             self.ok += 1
         else:
             self.bad += 1

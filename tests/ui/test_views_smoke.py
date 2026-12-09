@@ -305,7 +305,20 @@ def test_kana_dialog_flow(app, tmp_path, monkeypatch):
     it = d._sess.cur
     d._entry.insert(0, "zzz"); btn(d._stage, "Kiểm tra").invoke(); app.update()
     assert "Sai" in d._fb.cget("text") and d._prog[it.ch][1] >= 1
+    # bấm giờ: câu đúng ghi thời gian; hết giờ tính sai và không ghi thời gian
+    d._leave(); app.update()
+    d._d_vars["mode"].set(K.MODES["pick"]); d._d_vars["lim"].set(K.LIMITS[3]); d._drill_changed(); app.update()
+    btn(d._body, "▶  Bắt đầu luyện").invoke(); app.update()
+    assert d._timed and d._lim_ms == 3000 and d._clock_on
+    c1 = d._sess.cur.ch
+    btn(d._stage, d._sess.cur.ro).invoke(); app.update()
+    assert c1 in d._times and d._times[c1][0] == 1 and not d._clock_on
+    btn(d._stage, "Tiếp ›").invoke(); app.update()
+    c2 = d._sess.cur.ch; before = list(d._times.get(c2, []))
+    d._t0 -= 4.0; d._tick(d._token); app.update()
+    assert "Hết giờ" in d._fb.cget("text") and d._prog[c2][1] >= 1 and list(d._times.get(c2, [])) == before
     d._close(); app.update()
+    assert c1 in settings.get("kana_times")
     assert settings.get("kana_progress")["か"] == [1, 0, 1]
     d2 = KanaDialog(app); app.update()
     assert d2._prog["か"] == [1, 0, 1] and d2._cfg["tab"] == "drill"

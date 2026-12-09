@@ -6,6 +6,7 @@ Tiến độ lưu trong settings.json của máy này (khóa "kana_progress") �
 Tập viết nét chỉ có ở bản web (desktop không có dữ liệu nét KanjiVG).
 """
 import logging
+import time
 import tkinter.messagebox as mb
 
 import customtkinter as ctk
@@ -16,7 +17,7 @@ from infrastructure import settings
 logger = logging.getLogger(__name__)
 
 _FONT = "Noto Sans JP"
-_PROG_KEY, _CFG_KEY = "kana_progress", "kana_cfg"
+_PROG_KEY, _CFG_KEY, _TM_KEY = "kana_progress", "kana_cfg", "kana_times"
 # (sáng, tối) cho từng trạng thái
 _ST_COLOR = {"new": ("gray88", "gray22"), "learn": ("#CFE0F7", "#24405F"),
              "hard": ("#F7D4D0", "#5E2A27"), "known": ("#D2EDDC", "#244A34")}
@@ -24,7 +25,7 @@ _ST_HOVER = {"new": ("gray80", "gray28"), "learn": ("#BCD3F0", "#2E5380"),
              "hard": ("#F0BDB8", "#76342F"), "known": ("#BFE3CC", "#2F6045")}
 _TABS = (("chart", "Bảng"), ("learn", "Học"), ("drill", "Luyện"))
 _COUNTS = {"10": 10, "20": 20, "Tất cả": 0}
-_DEFAULT_CFG = {"tab": "chart", "sc": "hira", "dsc": "hira", "scope": "basic", "mode": "pick", "n": "10", "hide": False}
+_DEFAULT_CFG = {"tab": "chart", "sc": "hira", "dsc": "hira", "scope": "basic", "mode": "pick", "n": "10", "lim": 0, "hide": False}
 
 
 def _jp(size, bold=False):
@@ -37,9 +38,9 @@ def load_cfg(raw) -> dict:
     if not isinstance(raw, dict):
         return cfg
     ok = {"tab": [t[0] for t in _TABS], "sc": ["hira", "kata"], "dsc": ["hira", "kata", "both"],
-          "scope": list(K.SCOPES) + ["hard"], "mode": list(K.MODES), "n": list(_COUNTS)}
+          "scope": list(K.SCOPES) + ["hard"], "mode": list(K.MODES), "n": list(_COUNTS), "lim": list(K.LIMITS)}
     for k, allowed in ok.items():
-        if raw.get(k) in allowed:
+        if type(raw.get(k)) is not bool and raw.get(k) in allowed:
             cfg[k] = raw[k]
     cfg["hide"] = raw.get("hide") is True
     return cfg
@@ -55,6 +56,11 @@ class KanaDialog(ctk.CTkToplevel):
         self.focus_force()
         self._prog = K.clean_progress(settings.get(_PROG_KEY, {}))
         self._cfg = load_cfg(settings.get(_CFG_KEY, {}))
+        self._times = K.clean_times(settings.get(_TM_KEY, {}))
+        self._clock_on = False
+        self._t0 = 0.0
+        self._on_timeout = None
+        self._lim_ms = 0
         self._sess = None
         self._token = 0                 # tăng mỗi lần sang câu mới: bỏ các hẹn giờ tự chuyển câu đã cũ
         self._key_fn = None
@@ -92,7 +98,7 @@ class KanaDialog(ctk.CTkToplevel):
 
     def _flush(self):
         try:
-            settings.update({_PROG_KEY: self._prog, _CFG_KEY: self._cfg})
+            settings.update({_PROG_KEY: self._prog, _CFG_KEY: self._cfg, _TM_KEY: self._times})
         except Exception as e:     # không lưu được vẫn học bình thường
             logger.warning("Không lưu được tiến độ chữ cái: %s", e)
 
@@ -209,13 +215,16 @@ class KanaDialog(ctk.CTkToplevel):
         self._det_ro.configure(text=it.ro)
         alt = f" · gõ được: {', '.join(it.alt)}" if it.alt else ""
         other = "katakana" if it.sc == "hira" else "hiragana"
+        t = self._times.get(it.ch)
+        speed = f"\nTốc độ nhận diện: trung bình {K.fmt_sec(K.avg_ms(self._times, it.ch))} · nhanh nhất {K.fmt_sec(t[2])} ({t[0]} lần)" if t else ""
         self._det_info.configure(text=f"{K.SCRIPT_LABEL[it.sc]} · {other} tương ứng: {it.pair}{alt}\n"
-                                      f"{K.STAT_LABEL[K.status(self._prog, it.ch)]} · đúng {p[0]} · sai {p[1]}")
+                                      f"{K.STAT_LABEL[K.status(self._prog, it.ch)]} · đúng {p[0]} · sai {p[1]}{speed}")
 
     def _reset_progress(self):
         if not mb.askyesno("Xóa tiến độ", "Xóa toàn bộ tiến độ học chữ cái trên máy này?", parent=self):
             return
         self._prog.clear()
+        self._times.clear()
         self._flush()
         self._show_tab("chart")
 
@@ -255,10 +264,10 @@ class KanaDialog(ctk.CTkToplevel):
         f = ctk.CTkFrame(body, fg_color=("gray88", "gray20"), corner_radius=12)
         f.pack(fill="x", padx=24, pady=(18, 6))
         self._d_vars = {"dsc": ctk.StringVar(value=c["dsc"]), "scope": ctk.StringVar(value=c["scope"]),
-                        "mode": ctk.StringVar(value=c["mode"]), "n": ctk.StringVar(value=c["n"])}
+                        "mode": ctk.StringVar(value=c["mode"]), "n": ctk.StringVar(value=c["n"]), "lim": ctk.StringVar(value=K.LIMITS[c["lim"]])}
         dsc_lbl = {"hira": "Hiragana", "kata": "Katakana", "both": "Cả hai"}
         scope_lbl = {**{k: v[0] for k, v in K.SCOPES.items()}, "hard": "Chữ khó (đang học + hay nhầm)"}
-        self._d_maps = {"dsc": dsc_lbl, "scope": scope_lbl, "mode": dict(K.MODES), "n": {k: k for k in _COUNTS}}
+        self._d_maps = {"dsc": dsc_lbl, "scope": scope_lbl, "mode": dict(K.MODES), "n": {k: k for k in _COUNTS}, "lim": dict(K.LIMITS)}
         self._d_menus = {}
 
         def row(key, label):
@@ -277,11 +286,12 @@ class KanaDialog(ctk.CTkToplevel):
         row("scope", "Phạm vi")
         row("mode", "Kiểu luyện")
         row("n", "Số câu")
+        row("lim", "Giới hạn / chữ")
         self._d_count = ctk.CTkLabel(body, text="", font=ctk.CTkFont(size=12))
         self._d_count.pack(pady=(10, 4))
         self._d_go = ctk.CTkButton(body, text="▶  Bắt đầu luyện", height=44, command=self._drill_go)
         self._d_go.pack(fill="x", padx=24, pady=6)
-        ctk.CTkLabel(body, text="Kiểu \"Romaji → chọn chữ\" bỏ qua ぢ づ (cùng cách đọc với じ ず).\nTập viết nét có ở bản web.",
+        ctk.CTkLabel(body, text="Luôn bấm giờ từng chữ; hết giờ tính là sai. Tốc độ trung bình được lưu theo từng chữ.\nKiểu \"Romaji → chọn chữ\" bỏ qua ぢ づ (cùng cách đọc với じ ず). Tập viết nét có ở bản web.",
                      font=ctk.CTkFont(size=11), text_color=("gray40", "gray60"), justify="center").pack(pady=(14, 0))
         self._drill_changed()
 
@@ -306,12 +316,14 @@ class KanaDialog(ctk.CTkToplevel):
         sel = self._drill_sel()
         deck = K.make_deck(K.drill_items(self._prog, sel["dsc"], sel["scope"]), sel["mode"], _COUNTS[sel["n"]])
         if deck:
-            self._start(deck, sel["mode"], K.MODES[sel["mode"]], ordered=True)
+            self._start(deck, sel["mode"], K.MODES[sel["mode"]], ordered=True, lim=sel["lim"])
 
     # ── phiên học ──
-    def _start(self, items, mode, title, ordered=False, nxt=None):
-        self._run = {"items": items, "mode": mode, "title": title, "ordered": ordered, "nxt": nxt}
-        self._sess = K.Session(items, mode, self._prog, ordered=ordered)
+    def _start(self, items, mode, title, ordered=False, nxt=None, lim=0):
+        self._run = {"items": items, "mode": mode, "title": title, "ordered": ordered, "nxt": nxt, "lim": lim}
+        self._sess = K.Session(items, mode, self._prog, ordered=ordered, times=self._times)
+        self._timed = mode in ("pick", "rpick", "type")
+        self._lim_ms = lim * 1000 if self._timed else 0
         self._clear()
         top = ctk.CTkFrame(self._body, fg_color="transparent")
         top.pack(fill="x", padx=16, pady=(10, 2))
@@ -320,6 +332,14 @@ class KanaDialog(ctk.CTkToplevel):
         ctk.CTkLabel(top, text=title, font=ctk.CTkFont(size=12), text_color=("gray40", "gray60")).pack(side="left", padx=12)
         self._score = ctk.CTkLabel(top, text="", font=ctk.CTkFont(size=12))
         self._score.pack(side="right")
+        self._clock = ctk.CTkLabel(top, text="", width=60, anchor="e", font=ctk.CTkFont(size=12))
+        if self._timed:
+            self._clock.pack(side="right", padx=(0, 12))
+        self._lbar = None
+        if self._lim_ms:
+            self._lbar = ctk.CTkProgressBar(self._body, height=4, progress_color="#E8A33D")
+            self._lbar.set(1)
+            self._lbar.pack(fill="x", padx=16, pady=(4, 0))
         self._bar = ctk.CTkProgressBar(self._body, height=6)
         self._bar.pack(fill="x", padx=16, pady=(4, 6))
         self._stage = ctk.CTkFrame(self._body, fg_color="transparent")
@@ -335,8 +355,36 @@ class KanaDialog(ctk.CTkToplevel):
         self._score.configure(text=f"✓ {s.ok} · ✗ {s.bad}")
         self._bar.set(s.done / s.total if s.total else 1)
 
+    # ── bấm giờ từng câu (chọn đáp án / gõ): hiện số giây, tùy chọn giới hạn; chỉ câu đúng mới ghi tốc độ ──
+    def _start_clock(self):
+        self._t0 = time.monotonic()
+        self._clock_on = True
+        self._tick(self._token)
+
+    def _stop_clock(self):
+        if not self._clock_on:
+            return None
+        self._clock_on = False
+        return (time.monotonic() - self._t0) * 1000
+
+    def _tick(self, tok):
+        if tok != self._token or not self._clock_on:
+            return
+        ms = (time.monotonic() - self._t0) * 1000
+        self._clock.configure(text=f"{ms / 1000:.1f}s")
+        if self._lim_ms:
+            left = max(0.0, 1 - ms / self._lim_ms)
+            self._lbar.set(left)
+            self._lbar.configure(progress_color="#E85D5D" if left < 0.3 else "#E8A33D")
+            if ms >= self._lim_ms and self._on_timeout:
+                self._stop_clock()
+                return self._on_timeout()
+        self.after(100, lambda: self._tick(tok))
+
     def _stage_clear(self):
         self._token += 1
+        self._clock_on = False
+        self._on_timeout = None
         self._key_fn = None
         for w in self._stage.winfo_children():
             w.destroy()
@@ -349,6 +397,11 @@ class KanaDialog(ctk.CTkToplevel):
             return self._finish()
         {"cards": self._paint_cards, "pick": lambda i: self._paint_pick(i, False),
          "rpick": lambda i: self._paint_pick(i, True), "type": self._paint_type}[self._sess.mode](it)
+        if self._timed:
+            self._clock.configure(text="0.0s")
+            if self._lbar:
+                self._lbar.set(1)
+            self._start_clock()
 
     def _card(self, it, text=None, size=96):
         card = ctk.CTkFrame(self._stage, fg_color=("white", "gray17"), corner_radius=16, border_width=2, border_color=("gray75", "gray35"))
@@ -359,7 +412,10 @@ class KanaDialog(ctk.CTkToplevel):
         return card, lbl
 
     def _answer(self, ok):
-        self._sess.answer(ok)
+        ms = self._stop_clock()
+        if ms is not None:
+            self._clock.configure(text=f"{ms / 1000:.1f}s")
+        self._sess.answer(ok, ms if ok else None)
         self._paint_top()
 
     def _feedback(self, ok, msg):
@@ -427,6 +483,19 @@ class KanaDialog(ctk.CTkToplevel):
             self._feedback(ok, "✓ Chính xác!" if ok else f"✗ Sai. Đáp án: {correct}")
             self._next_btn(800 if ok else 2200)
 
+        def timeout():
+            if done["v"]:
+                return
+            done["v"] = True
+            for j, b in enumerate(btns):
+                b.configure(state="disabled")
+                if opts[j] == correct:
+                    b.configure(fg_color="#2F8A5C", text_color_disabled="white")
+            self._answer(False)
+            self._feedback(False, f"⏱ Hết giờ. Đáp án: {correct}")
+            self._next_btn(2200)
+
+        self._on_timeout = timeout
         for i, o in enumerate(opts):
             b = ctk.CTkButton(grid, text=o, height=56, font=_jp(26 if rev else 18, True), fg_color=("gray85", "gray25"),
                               hover_color=("gray78", "gray32"), text_color=("gray10", "gray92"), command=lambda i=i: choose(i))
@@ -469,6 +538,12 @@ class KanaDialog(ctk.CTkToplevel):
             if not state["done"]:
                 finish_q(False, f"⏭ Đã bỏ qua. Đáp án: {it.ro}")
 
+        def timeout():
+            if not state["done"]:
+                alt = f" (hoặc {', '.join(it.alt)})" if it.alt else ""
+                finish_q(False, f"⏱ Hết giờ. Đáp án: {it.ro}{alt}")
+
+        self._on_timeout = timeout
         ctk.CTkButton(row, text="Bỏ qua", width=110, height=36, fg_color=("gray75", "gray35"), text_color=("gray10", "gray90"), command=skip).pack(side="left", padx=4)
         ctk.CTkButton(row, text="Kiểm tra", width=110, height=36, command=check).pack(side="left", padx=4)
         self._fb.pack()
@@ -483,6 +558,10 @@ class KanaDialog(ctk.CTkToplevel):
         ctk.CTkLabel(self._stage, text="素晴らしい" if acc >= 80 else "よくできました" if acc >= 50 else "がんばって", font=_jp(34, True)).pack(pady=(30, 4))
         ctk.CTkLabel(self._stage, text=f"{acc}%", font=ctk.CTkFont(size=48, weight="bold"), text_color="#E8A33D").pack()
         ctk.CTkLabel(self._stage, text=f"Đúng {s.ok} · Sai {s.bad} · {s.total} chữ", font=ctk.CTkFont(size=13), text_color=("gray40", "gray60")).pack(pady=(0, 6))
+        if s.ms:
+            slow = " · ".join(f"{c} {K.fmt_sec(m)}" for c, m in s.slowest(3))
+            ctk.CTkLabel(self._stage, text=f"Tốc độ trung bình {K.fmt_sec(s.avg_time)} mỗi chữ · chậm nhất {slow}", font=_jp(12),
+                         text_color=("gray40", "gray60")).pack(pady=(0, 6))
         if s.miss:
             ctk.CTkLabel(self._stage, text="  ".join(s.miss), font=_jp(24)).pack()
             ctk.CTkLabel(self._stage, text="Chữ cần ôn thêm", font=ctk.CTkFont(size=11), text_color=("gray40", "gray60")).pack(pady=(0, 6))
@@ -491,7 +570,7 @@ class KanaDialog(ctk.CTkToplevel):
         ctk.CTkButton(row, text="Đóng", height=42, fg_color=("gray75", "gray35"), text_color=("gray10", "gray90"),
                       command=self._leave).pack(side="left", fill="x", expand=True, padx=(0, 6))
         ctk.CTkButton(row, text="Làm lại", height=42,
-                      command=lambda: self._start(run["items"], run["mode"], run["title"], run["ordered"], run["nxt"])).pack(side="right", fill="x", expand=True, padx=(6, 0))
+                      command=lambda: self._start(run["items"], run["mode"], run["title"], run["ordered"], run["nxt"], run["lim"])).pack(side="right", fill="x", expand=True, padx=(6, 0))
         if run["nxt"]:
             label, fn = run["nxt"]
             ctk.CTkButton(self._stage, text=label, height=40, command=fn).pack(fill="x", pady=(8, 0))

@@ -111,3 +111,27 @@ def test_session_empty_and_short_queue():
     one = K.Session([K.BY["あ"]], "pick", {})
     one.next(); one.answer(False)
     assert len(one.q) == 1                       # hàng đợi ngắn: xếp lại ở cuối, không lỗi
+
+
+def test_times_recording_and_cleaning():
+    t = {}
+    assert K.record_time(t, "あ", 1200) and K.record_time(t, "あ", 800)
+    assert t["あ"] == [2, 2000, 800] and K.avg_ms(t, "あ") == 1000 and K.fmt_sec(1500) == "1.5 giây"
+    assert not K.record_time(t, "い", 30001) and not K.record_time(t, "い", -1) and not K.record_time(t, "い", "x") and not K.record_time(t, "い", True)
+    assert "い" not in t and K.avg_ms(t, "い") is None
+    assert K.record_time(t, "い", 0) and t["い"] == [1, 0, 0]
+    raw = {"あ": [2, 2000, 800], "い": [1, "x", 1], "ZZ": [1, 1, 1], "う": [0, 0, 0], "え": [1, -5, 1], "お": [1.6, 2000.4, 5]}
+    assert K.clean_times(raw) == {"あ": [2, 2000, 800], "お": [2, 2000, 5]}
+    assert K.clean_times(None) == {} and K.clean_times([1]) == {}
+
+
+def test_session_records_time_only_for_correct_answers():
+    times, prog = {}, {}
+    s = K.Session([K.BY["あ"], K.BY["い"], K.BY["う"]], "pick", prog, ordered=True, times=times)
+    s.next(); s.answer(True, 1500)
+    s.next(); s.answer(False, 900)              # sai: không ghi thời gian
+    s.next(); s.answer(True)                    # không bấm giờ (ms=None): không ghi
+    assert times == {"あ": [1, 1500, 1500]} and s.ms == [("あ", 1500)] and s.avg_time == 1500
+    s.next(); s.answer(True, 40000)             # quá 30 giây: coi như bỏ dở
+    assert "い" not in times and s.slowest(3) == [("あ", 1500)]
+    assert K.LIMITS == {0: "Không giới hạn", 3: "3 giây", 5: "5 giây", 10: "10 giây"}

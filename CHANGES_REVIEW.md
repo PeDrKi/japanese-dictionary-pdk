@@ -219,3 +219,10 @@ Thẻ từ vựng có thêm từ loại (Danh từ, Động từ [hoặc nhóm 1
 - Phiên bản 3.95 (`app_version.py`, `installer.iss`, `version_info.txt`; README nhắc tag v3.95).
 - Test: `tests/domain/test_kana_study.py` (10, gồm đối chiếu romaji với `domain/kana.py`), `tests/ui/test_views_smoke.py::test_kana_dialog_flow` (Tk thật, chạy trên Windows CI). Trên máy dựng thử không có customtkinter/tkinter nên giao diện mới chỉ thử bằng widget giả — cần chạy tay một lần trên Windows.
 
+## Đợt 32 — Bấm giờ nhận diện chữ cái (web v3.96, desktop 3.96)
+- Phần Luyện (chọn romaji, chọn chữ, gõ romaji) hiện đồng hồ từng câu; tùy chọn giới hạn 3 / 5 / 10 giây mỗi chữ (thanh đếm ngược; hết giờ tính là sai, hiện đáp án, không ghi thời gian). Thẻ lật và tập viết không bấm giờ.
+- Chỉ câu trả lời đúng mới ghi tốc độ: `kana_times` = { chữ: [số lần, tổng ms, nhanh nhất ms] } trong `settings.json`; câu quá 30 giây coi như bỏ dở, không ghi. Kết quả phiên hiện tốc độ trung bình + 3 chữ chậm nhất; bấm chữ ở tab Bảng hiện trung bình / nhanh nhất / số lần. Xóa tiến độ cũng xóa thời gian. Dữ liệu hỏng hoặc chữ lạ bị bỏ qua, giới hạn lạ (không thuộc 0 / 3 / 5 / 10) về mặc định.
+- `domain/kana_study.py`: `clean_times`, `record_time`, `avg_ms`, `fmt_sec`, `LIMITS`; `Session.answer(ok, ms)` giữ danh sách câu đúng có bấm giờ (`avg_time`, `slowest`).
+- Phiên bản 3.96 (`app_version.py`, `installer.iss`, `version_info.txt`; README nhắc tag v3.96).
+- Test: `test_kana_study.py` (+2), `test_kana_dialog_flow` (+ bấm giờ và hết giờ), giao diện thử bằng widget giả. Vẫn cần chạy tay một lần trên Windows.
+
