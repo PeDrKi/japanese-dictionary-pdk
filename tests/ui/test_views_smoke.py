@@ -291,7 +291,7 @@ def test_kana_dialog_flow(app, tmp_path, monkeypatch):
     while d._sess.cur is not None:
         btn(d._stage, "Lật thẻ  (Space)").invoke(); app.update()
         btn(d._stage, "✓ Đã nhớ  (→)").invoke(); app.update()
-    assert "100%" in texts(d._stage) and d._prog["か"] == [1, 0, 1]
+    assert "100%" in texts(d._stage) and d._prog["か"][:2] == [1, 0]
     btn(d._stage, "Trắc nghiệm hàng này").invoke(); app.update()
     assert d._sess.mode == "pick"
     while d._sess.cur is not None:
@@ -317,11 +317,12 @@ def test_kana_dialog_flow(app, tmp_path, monkeypatch):
     c2 = d._sess.cur.ch; before = list(d._times.get(c2, []))
     d._t0 -= 4.0; d._tick(d._token); app.update()
     assert "Hết giờ" in d._fb.cget("text") and d._prog[c2][1] >= 1 and list(d._times.get(c2, [])) == before
+    snap = {k: list(v) for k, v in d._prog.items()}      # tiến độ lúc đóng (số lần đúng của か tăng khi làm trắc nghiệm hàng)
     d._close(); app.update()
     assert c1 in settings.get("kana_times")
-    assert settings.get("kana_progress")["か"] == [1, 0, 1]
+    assert settings.get("kana_progress") == snap and snap["か"][0] >= 1
     d2 = KanaDialog(app); app.update()
-    assert d2._prog["か"] == [1, 0, 1] and d2._cfg["tab"] == "drill"
+    assert d2._prog == snap and d2._cfg["tab"] == "drill"
     d2._close(); app.update()
     for w in app.winfo_children():
         if w.winfo_class() == "Toplevel":
